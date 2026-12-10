@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>搜索 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">搜索</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">搜索</h1>
+    <div class="toolbar" style="margin-top:14px">
+      <input class="tb-input" id="q" type="search" placeholder="输入关键词，如「心肌梗死」「糖酵解」" style="flex:1;min-width:240px;height:38px">
+      <button class="btn primary" id="btn" style="height:38px">搜索</button>
+    </div>
+    <div class="stat-row" id="stats"></div>
+  </div>
+
+  <div id="res"><div class="empty"><div class="empty-ico">⌕</div>
+    <p class="empty-t">输入关键词开始搜索</p>
+    <p class="empty-s">会同时检索题库与教材全文</p></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('');
+  const $ = function (id) { return document.getElementById(id); };
+  const K = SL.store.K;
+
+  function hl(t, kw) {
+    const e = SL.esc(t);
+    if (!kw) return e;
+    return e.replace(new RegExp('(' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>');
+  }
+
+  function snippet(t, kw, n) {
+    const k = t.toLowerCase().indexOf(kw.toLowerCase());
+    if (k < 0) return t.slice(0, n);
+    const s = Math.max(0, k - 40);
+    return (s > 0 ? '…' : '') + t.slice(s, s + n) + (s + n < t.length ? '…' : '');
+  }
+
+  async function run(kw) {
+    if (!kw) return;
+    $('res').innerHTML = SL.skeleton(3);
+    try {
+      const idx = await SL.index();
+      const low = kw.toLowerCase();
+
+      /* 题库：按科目并行扫，命中就停在前 200 条 */
+      const qHits = [];
+      let done = 0;
+      for (const s of idx.subjects) {
+        try {
+          const d = { questions: await SL.subjectQuestions(s.slug) };
+          for (const q of d.questions) {
+            const t = (q.stem || '') + ' ' + (q.options || []).map(function (o) { return o.text; }).join(' ');
+            if (t.toLowerCase().indexOf(low) >= 0) {
+              qHits.push({ s: s, q: q });
+              if (qHits.length >= 200) break;
+            }
+          }
+        } catch (e) { /* 单科失败不影响整体 */ }
+        done++;
+        if (qHits.length >= 200) break;
+      }
+
+      $('stats').innerHTML =
+        '<span class="stat-chip brand">题目命中 <b>' + qHits.length + '</b></span>' +
+        '<span class="stat-chip">已扫科目 <b>' + done + ' / ' + idx.subjects.length + '</b></span>';
+
+      if (!qHits.length) {
+        $('res').innerHTML = SL.empty('没有找到相关题目', '试试换个关键词，或者去「教材手册」里全文检索', '⌕');
+        return;
+      }
+
+      // 按科目分组
+      const groups = {};
+      qHits.forEach(function (h) { (groups[h.s.slug] = groups[h.s.slug] || []).push(h); });
+
+      $('res').innerHTML = Object.keys(groups).map(function (slug) {
+        const arr = groups[slug];
+        const s = arr[0].s;
+        return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(s.name) +
+          '<span class="sec-count">命中 ' + arr.length + ' 题</span></h2>' +
+          '<a class="sec-more" href="subject.html?slug=' + slug + '">进入科目 →</a></div>' +
+          '<div class="chap-list">' + arr.slice(0, 30).map(function (h) {
+            const q = h.q;
+            return '<div class="chap" data-href="quiz.html?slug=' + slug + '&ch=' +
+              encodeURIComponent(q.chapter || '') + '&kw=' + encodeURIComponent(kw) + '">' +
+              '<div class="chap-no">' + (q.chapter ? q.chapter.charAt(0) : '题') + '</div>' +
+              '<div class="chap-body"><p class="chap-name" style="white-space:normal">' + hl(snippet(q.stem || '', kw, 120), kw) + '</p>' +
+              '<p class="chap-meta"><span>' + SL.esc(q.chapter || '未分类') + '</span>' +
+              '<span>' + (q.multiple ? '多选' : '单选') + '</span></p></div>' +
+              '<span class="chap-arrow">›</span></div>';
+          }).join('') + '</div>' +
+          (arr.length > 30 ? '<p style="font-size:13px;color:var(--ink-4);margin:8px 0 0">仅显示前 30 条，共 ' + arr.length + ' 条</p>' : '');
+      }).join('');
+    } catch (e) {
+      $('res').innerHTML = SL.fail(e);
+    }
+  }
+
+  $('btn').addEventListener('click', function () { run($('q').value.trim()); });
+  $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') run(this.value.trim()); });
+  $('res').addEventListener('click', function (e) {
+    const row = e.target.closest('[data-href]');
+    if (row) location.href = row.dataset.href;
+  });
+
+  const q0 = SL.qs('q', '');
+  if (q0) { $('q').value = q0; run(q0); }
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

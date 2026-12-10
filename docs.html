@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>讲解 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">讲解</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">讲解与手册</h1>
+    <p class="page-sub">考点手册与图文讲解，配合题库使用。教材全文在「教材手册」板块。</p>
+  </div>
+
+  <div class="tip"><span class="ic">ℹ</span><div>想要系统学习某个科目？<a href="books.html" style="color:var(--brand);font-weight:600">教材手册</a>里有 30 本人卫教材全文，可按页阅读和全文检索。</div></div>
+
+  <div id="list"><div class="skel" style="height:74px;margin-bottom:10px"></div>
+    <div class="skel" style="height:74px"></div></div>
+
+  <div id="viewer" style="display:none">
+    <div class="toolbar">
+      <button class="btn" id="btnBack">‹ 返回列表</button>
+      <span class="tb-label" id="vTitle" style="font-weight:700;color:var(--ink)"></span>
+      <span class="tb-spacer"></span>
+      <button class="btn sm" id="btnToc">目录</button>
+    </div>
+    <div class="card" style="overflow:hidden"><iframe class="doc-frame" id="frame" title="文档"></iframe></div>
+  </div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('docs');
+  const $ = function (id) { return document.getElementById(id); };
+  const ICO = { 'doc-limb': '🦴', 'doc-slides': '🔬' };
+  const DESC = {
+    'doc-limb': '四肢与脊柱区的局部解剖考点，条目式整理，适合考前快速过一遍。',
+    'doc-slides': '病理切片与大体标本的图文讲解，含形态描述与诊断要点。'
+  };
+  let DOCS = [];
+
+  function show(id) {
+    const d = DOCS.find(function (x) { return x.id === id; });
+    if (!d) return;
+    $('list').style.display = 'none';
+    $('viewer').style.display = 'block';
+    $('vTitle').textContent = d.title;
+    const doc = '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">' +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      '<style>' + (d.css || '') + '</style></head><body>' + d.html + '</body></html>';
+    $('frame').srcdoc = doc;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    location.hash = id;
+  }
+
+  function list() {
+    $('viewer').style.display = 'none';
+    $('list').style.display = 'block';
+    $('list').innerHTML = '<div class="doc-list">' + DOCS.map(function (d) {
+      return '<div class="doc" data-id="' + SL.esc(d.id) + '">' +
+        '<div class="doc-ico">' + (ICO[d.id] || '📄') + '</div>' +
+        '<div class="doc-body"><p class="doc-t">' + SL.esc(d.title) + '</p>' +
+        '<p class="doc-s">' + SL.esc(DESC[d.id] || '') + '</p></div>' +
+        '<span class="chap-arrow">›</span></div>';
+    }).join('') + '</div>';
+    history.replaceState(null, '', location.pathname);
+  }
+
+  async function run() {
+    try {
+      const d = await SL.loadJSON('assets/data/docs.json');
+      DOCS = d.docs || [];
+      if (!DOCS.length) { $('list').innerHTML = SL.empty('还没有讲解文档', '', '📄'); return; }
+      $('list').addEventListener('click', function (e) {
+        const row = e.target.closest('.doc');
+        if (row) show(row.dataset.id);
+      });
+      $('btnBack').addEventListener('click', list);
+      $('btnToc').addEventListener('click', function () {
+        try {
+          const w = $('frame').contentWindow;
+          const h = w.document.documentElement.scrollHeight;
+          w.scrollTo({ top: h, behavior: 'smooth' });
+        } catch (e) { /* 跨域忽略 */ }
+      });
+      if (location.hash) show(location.hash.slice(1));
+      else list();
+    } catch (e) {
+      $('list').innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

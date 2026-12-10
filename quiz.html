@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>刷题 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page page-flush">
+  <div class="quiz-head">
+    <div class="quiz-head-top">
+      <button class="btn ghost sm" id="btnBack" title="返回科目">‹ 返回</button>
+      <div class="quiz-where">
+        <p class="quiz-where-t" id="whereT">…</p>
+        <p class="quiz-where-s" id="whereS"></p>
+      </div>
+      <span class="exam-clock" id="examClock" hidden>剩余 <b data-exam-clock>--:--</b></span>
+      <button class="btn sm sheet-toggle" id="btnSheet">答题卡 <span id="sheetStat"></span></button>
+      <span class="quiz-idx"><b id="idxNow">1</b> / <span id="idxAll">1</span></span>
+    </div>
+    <div class="quiz-progress"><i id="progBar" style="width:0%"></i></div>
+  </div>
+
+  <div class="sheet" id="sheet">
+    <div class="sheet-grid" id="sheetGrid"></div>
+        <div class="sheet-legend">
+      <span><i style="background:var(--surface-2);border:1px solid var(--line)"></i>未做</span>
+      <span><i style="background:var(--ok-soft);border:1px solid #b9dcc8"></i>做对</span>
+      <span><i style="background:var(--bad-soft);border:1px solid #f0c4c1"></i>做错</span>
+      <span><i style="background:#fff;box-shadow:inset 0 0 0 2px var(--star)"></i>已收藏</span>
+    </div>
+  </div>
+
+  <div id="q"><div class="skel" style="height:320px"></div></div>
+
+  <p class="quiz-hint" id="quizHint"></p>
+  <div class="quiz-offline" id="offlineBox" hidden>
+    <button class="btn sm" id="btnOffline">📥 离线保存本题库</button>
+    <span class="small muted" id="offlineTip"></span>
+  </div>
+</main>
+
+<div class="dock" id="dock">
+  <div class="dock-in">
+    <button class="dock-btn" id="btnMark" title="收藏 (M)">★ <span class="lbl">收藏</span></button>
+    <button class="dock-btn known" id="btnKnown" title="标为熟悉 (K)">✓ <span class="lbl">熟悉</span></button>
+    <span class="dock-sp"></span>
+    <span class="dock-pos" id="dockPos"></span>
+    <button class="dock-btn" id="btnPrev" title="上一题 (←)">‹ <span class="lbl">上一题</span></button>
+    <button class="dock-btn main" id="btnNext" title="下一题 (空格 / →)"><span class="lbl" id="nextLbl">下一题</span> ›</button>
+    <button class="dock-btn exam-submit" id="btnSubmit" hidden title="交卷 (⌘/Ctrl+Enter)">交卷</button>
+  </div>
+</div>
+
+<!-- 模拟考试设置 -->
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('bank');
+  const K = SL.store.K;
+  const slug = SL.qs('slug', 'internal');
+  const CH = SL.qs('ch', '');
+  const STATE = SL.qs('state', '');
+  const KW = SL.qs('kw', '');
+  const SRC = SL.qs('src', '');
+  const KIND = SL.qs('kind', '');   // 图片形态筛选：gross/micro/pair/four
+  const WRONG_IDS = SL.qs('wrongIds', '');   // 错题练习卷：指定题目 id 列表
+  const IDS = SL.qs('ids', '');               // 今日复习：指定题目 id 列表
+  const START = parseInt(SL.qs('i', '0'), 10) || 0;
+  const FOCUS = SL.qs('focus', '');   // 从错题本跳来：直接定位到该题
+  const IS_EXAM = SL.qs('exam', '') === '1';
+  // 病理识图已并入病理学题库（slug = patho），旧路由 pathoimg 仍兼容。
+  const isPatho = slug === 'patho' || slug === 'pathoimg';
+  const realSlug = slug === 'pathoimg' ? 'patho' : slug;
+  const BANK = 'patho';   // 识图与病理学共用作答记录，不丢历史
+
+  const $ = function (id) { return document.getElementById(id); };
+  let quiz = null, META = null, DATA = null, idx = 0;
+  let LOADER = null;          // 题库分片增量加载器
+  let examUIReady = false;   // 考试交互是否已绑定（避免重复绑）
+  let MODE = 'practice';      // 'practice' | 'exam'
+
+  function curQ() { return quiz.list[idx]; }
+
+  /* ================= 练习模式 ================= */
+
+  const KINDN = { gross: '大体标本', micro: '镜下切片', pair: '大体↔镜下配对',
+                  four: '四图选一', single: '其他含图' };
+
+  /** 顶部操作提示行 */
+  function hintLine() {
+    if (!SL.settings().showKeyboardHint) { $('quizHint').innerHTML = ''; return; }
+    const q = curQ();
+    const n = (q && q.options) ? q.options.length : 0;
+    const keys = n <= 8
+      ? '按 1-' + n + ' 或 A-' + String.fromCharCode(64 + n) + ' 选择'
+      : '按 1-8 或 A-H 选择';
+    $('quizHint').innerHTML = keys + '　·　← 上一题 · 空格、Enter 或 → 下一题' +
+      '　·　M 收藏 · K 标为熟悉 · U 撤销 · 右键排除选项' +
+      (MODE === 'exam' ? '　·　⌘/Ctrl+Enter 交卷' : '');
+  }
+
+  function head() {
+    $('whereT').textContent = META.name + (KIND && KINDN[KIND] ? ' · ' + KINDN[KIND] : '');
+    const bits = [];
+    if (CH) bits.push(CH);
+    if (SRC) bits.push('仅看指定来源');
+    if (STATE) bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[STATE] || '');
+    $('whereS').textContent = bits.filter(Boolean).join(' · ') || '全部章节';
+    $('idxNow').textContent = idx + 1;
+    $('idxAll').textContent = quiz.list.length;
+    $('progBar').style.width = (quiz.list.length ? (idx + 1) * 100 / quiz.list.length : 0) + '%';
+    $('dockPos').textContent = (idx + 1) + ' / ' + quiz.list.length;
+
+    const q = curQ();
+    if (q) {
+      $('btnMark').classList.toggle('on', SL.store.has(K.mark, BANK, q.id));
+      $('btnKnown').classList.toggle('on', SL.store.has(K.known, BANK, q.id));
+      const answered = !!quiz.rec(q).picked;
+      $('nextLbl').textContent = answered ? '下一题' : '跳过';
+      $('btnPrev').disabled = idx === 0;
+      $('btnNext').disabled = idx >= quiz.list.length - 1 && answered;
+    }
+    document.title = (META.name + (CH ? ' · ' + CH : '')) + ' · 刷题';
+  }
+
+  function sheet() {
+    const ans = SL.store.ansOf(BANK);
+    let done = 0, right = 0, wrong = 0, marked = 0;
+    $('sheetGrid').innerHTML = quiz.list.map(function (q, i) {
+      const a = ans[q.id];
+      const cls = ['sheet-cell'];
+      if (i === idx) cls.push('cur');
+      if (a && a.picked && a.picked.length) {
+        done++;
+        if (a.ok) { cls.push('right'); right++; } else { cls.push('wrong'); wrong++; }
+      }
+      if (SL.store.has(K.mark, BANK, q.id)) { cls.push('mark'); marked++; }
+      return '<div class="' + cls.join(' ') + '" data-i="' + i + '" title="第 ' + (i + 1) + ' 题">' +
+        (i + 1) + '</div>';
+    }).join('');
+    // 统计只算"当前这套题"，不再用全科目数字（那会和上面的题号对不上）
+    const total = quiz.list.length;
+    const parts = [];
+    parts.push(done + '/' + total);
+    if (wrong) parts.push(wrong + '错');
+    if (marked) parts.push(marked + '收藏');
+    $('sheetStat').textContent = '(' + parts.join(' ') + ')';
+  }
+
+  function draw() {
+    if (!quiz.list.length) {
+      $('q').innerHTML = SL.empty('没有符合条件的题目', '返回科目页换个筛选条件', '∅');
+      return;
+    }
+    quiz.page = idx;
+    quiz.render();
+    head();
+    sheet();
+    hintLine();
+    // 记录最近学习位置
+    if (!isPatho) {
+      SL.store.last({ slug: realSlug, title: META.name, chapter: CH || '',
+                      href: 'quiz.html?slug=' + realSlug + (KIND ? '&kind=' + KIND : '') + (CH ? '&ch=' + encodeURIComponent(CH) : '') + '&i=' + idx });
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function go(i) {
+    if (i < 0) return;
+    // 翻到底了就再拉一片章节（分片增量加载）
+    if (i >= quiz.list.length) {
+      maybeLoadMore();
+      return;
+    }
+    idx = i;
+    draw();
+  }
+
+  /** 到底了：拉下一片章节并追加到题目列表 */
+  let loadingMore = false;
+  async function maybeLoadMore() {
+    if (!LOADER || !LOADER.hasMore() || loadingMore) return;
+    loadingMore = true;
+    const btn = document.getElementById('loadMoreBtn');
+    if (btn) btn.style.display = '';
+    try {
+      await LOADER.loadMore();
+      // 把新题目并进 Quiz（quiz.all 变了要重新 apply 才会进 list）
+      const known = {};
+      quiz.all.forEach(function (q) { known[q.id] = 1; });
+      let added = 0;
+      LOADER.questions.forEach(function (q) { if (!known[q.id]) { quiz.all.push(q); added++; } });
+      if (added) {
+        quiz.apply();
+        quiz.page = idx;
+        quiz.render();
+        head();
+        sheet();
+      }
+      if (btn) btn.style.display = 'none';
+    } catch (e) {
+      if (btn) { btn.textContent = '加载失败，点击重试'; }
+    }
+    loadingMore = false;
+  }
+
+  /* ================= 模拟考试模式 ================= */
+
+  // mock.js 是按需加载的，这里不能直接取 EXAM（那时可能还没加载）
+  let _E = null;
+  function getE() {
+    if (!_E && window.SLMock) _E = window.SLMock.EXAM;
+    return _E || {};
+  }
+  const E = new Proxy({}, {
+    get: function (t, k) { return getE()[k]; },
+    set: function (t, k, v) { getE()[k] = v; return true; }
+  });
+
+  function examHead() {
+    const total = E.ids.length;
+    $('whereT').textContent = E.title || '模拟考试';
+    $('whereS').textContent = E.deadline ? '限时考试 · 答案在交卷后显示' : '模拟考场 · 答案在交卷后显示';
+    $('idxNow').textContent = E.position + 1;
+    $('idxAll').textContent = total;
+    $('progBar').style.width = (total ? (E.position + 1) * 100 / total : 0) + '%';
+    $('dockPos').textContent = (E.position + 1) + ' / ' + total;
+    $('examClock').hidden = !E.deadline;
+    document.title = (E.title || '模拟考试') + ' · 模拟考场';
+  }
+
+  function examSheet() {
+    // 三态：未答(灰) / 已答(实心) / 标记(角标旗) —— 当前题加粗描边
+    $('sheetGrid').innerHTML = E.ids.map(function (id, i) {
+      const cls = ['sheet-cell'];
+      if (i === E.position) cls.push('cur');
+      if (E.answers[id] !== undefined) cls.push('exam-answered');
+      if (SLMock.isFlagged(id)) cls.push('exam-flag');
+      return '<div class="' + cls.join(' ') + '" data-i="' + i + '" title="第 ' + (i + 1) + ' 题">' +
+        (i + 1) + (SLMock.isFlagged(id) ? '<i class="sheet-flag">⚑</i>' : '') + '</div>';
+    }).join('');
+    const st = SLMock.stats();
+    const unanswered = st.total - st.answered;
+    const flags = SLMock.flagCount();
+    $('sheetStat').textContent = '(' + st.answered + '/' + st.total + ')' +
+      (unanswered ? ' 未答 ' + unanswered : '') + (flags ? ' 标记 ' + flags : '');
+  }
+
+  /** 考试中渲染题目：只显示选中态，不显示对错 */
+  function examDraw() {
+    const q = SLMock.qAt(E.position);
+    if (!q) { finishExam(); return; }
+    const total = E.ids.length;
+    const picked = E.answers[q.id];
+    const isPic = SL.picMode(q) === 'four' || SL.picMode(q) === 'pair';
+
+    // 选项乱序：显示顺序 = optOrder[题id]，但 data-i 仍是原始下标
+    const ord = (E.optOrder && E.optOrder[q.id]) || null;
+    const dispIdx = ord ? ord.slice() : (q.options || []).map(function (_, i) { return i; });
+    let body;
+    if (isPic) {
+      body = SL.picGridHTML(q, { locked: false, picked: picked === undefined ? [] : [SLMock.idxToKey(q, picked)] });
+      // 考试中：图片选项只标记已选，不判对错
+      body = body.replace(/ class="pic-opt([^"]*)"/g, function (m, cls) {
+        return ' class="pic-opt' + cls.replace(/\b(right|wrong)\b/g, '') + '"';
+      });
+    } else {
+      body = '<div class="opts">' + dispIdx.map(function (i) {
+        const o = (q.options || [])[i];
+        if (!o) return '';
+        const key = String.fromCharCode(65 + dispIdx.indexOf(i));
+        const cls = ['opt'];
+        if (picked === i) cls.push('exam-picked');
+        return '<button type="button" class="' + cls.join(' ') + '" data-act="exam-pick" data-i="' + i + '">' +
+          '<span class="opt-key">' + SL.esc(key) + '</span>' +
+          '<span class="opt-text">' + SL.esc(o.text || '') + '</span>' +
+          (picked === i ? '<span class="tick" style="color:var(--brand)">✓</span>' : '') +
+          '</button>';
+      }).join('') + '</div>';
+    }
+
+    const pics = SL.picMode(q) === 'four' ? '' : SL.qImgs(q, { locked: false, picked: [] });
+    const stem = '<div class="q-stem">' + SL.esc(q.stem || '') + '</div>';
+
+    $('q').innerHTML = '<article class="q q-exam' + (isPic ? ' q-pic' : '') + '">' +
+      '<div class="q-head">' +
+        '<span class="q-no">' + (E.position + 1) + '</span>' +
+        '<span class="q-tag">模拟考场</span>' +
+        (q.chapter ? '<span class="q-tag">' + SL.esc(q.chapter) + '</span>' : '') +
+        '<span class="q-head-sp"></span>' +
+        '<button class="q-icon-btn' + (SLMock.isFlagged(q.id) ? ' on' : '') + '" data-act="exam-flag" title="标记稍后再做 (F)">⚑</button>' +
+      '</div>' +
+      pics + stem + body +
+      '</article>';
+    SL.markFigRatio($('q'));
+    examHead();
+    examSheet();
+    hintLine();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function examGo(i) {
+    if (i < 0 || i >= E.ids.length) return;
+    E.position = i;
+    SLMock.EXAM.position = i;
+    examDraw();
+  }
+
+  function finishExam() {
+    var obf = $('offlineBox'); if (obf) obf.hidden = true;
+    SLMock.finish(false);
+  }
+
+  /** 交卷结果页 */
+  function showResult(v, timedOut) {
+    const total = v.total, correct = v.correct;
+    const pct = total ? Math.round(correct * 100 / total) : 0;
+    $('examClock').hidden = true;
+    $('whereT').textContent = '本轮 ' + correct + ' / ' + total + ' 题正确';
+    $('whereS').textContent = timedOut ? '时间到 · 已自动交卷' : '模拟考试已交卷';
+
+    // 按章节统计（哪章最弱 —— 比总正确率有用）
+    const byCh = {};
+    E.ids.forEach(function (id) {
+      const q = SLMock.qAtId(id);
+      if (!q) return;
+      const c = q.chapter || '未分类';
+      if (!byCh[c]) byCh[c] = { n: 0, ok: 0 };
+      byCh[c].n++;
+      const picked = E.answers[id];
+      if (picked !== undefined && q) {
+        const ok = (q.answer || []).map(function (k) { return SLMock.keyOf(q, k); })
+          .indexOf(SLMock.keyOf(q, picked)) >= 0;
+        if (ok) byCh[c].ok++;
+      }
+    });
+    const chRows = Object.keys(byCh).map(function (c) {
+      const s = byCh[c];
+      const acc = s.n ? Math.round(s.ok * 100 / s.n) : 0;
+      return '<div class="exam-ch"><span class="exam-ch-t">' + SL.esc(c) + '</span>' +
+        '<span class="exam-ch-n">' + s.ok + '/' + s.n + '</span>' +
+        '<span class="exam-ch-bar"><i style="width:' + acc + '%"></i></span>' +
+        '<span class="exam-ch-a">' + acc + '%</span></div>';
+    }).join('');
+
+    $('q').innerHTML =
+      '<section class="exam-result">' +
+        '<div class="exam-score">' + pct + '<small>分 / 100</small></div>' +
+        '<p class="exam-result-meta">答对 ' + correct + ' / ' + total + ' 题 · 正确率 ' +
+          Math.round(correct * 100 / (total || 1)) + '% · 用时 ' + SLMock.usedTime() +
+          (E.weakChapter ? ' · 已按弱项加权' : '') + '</p>' +
+        '<div class="btnrow">' +
+          '<button class="btn primary" id="btnReview">查看逐题解析</button>' +
+          '<button class="btn" id="btnRetryWrong">只错题再考</button>' +
+          '<button class="btn" id="btnRetryWeak">练最弱那章</button>' +
+          '<button class="btn" id="btnAgain">重新组卷</button>' +
+          '<button class="btn" id="btnBackSubject">返回科目</button>' +
+        '</div>' +
+      '</section>' +
+      (chRows ? '<section class="exam-result"><h3 class="sec-title"><span class="dot"></span>分章节得分' +
+        '<span class="sec-count">最弱的排在前面 —— 那就是没学扎实的地方</span></h3>' +
+        '<div class="exam-chs">' + chRows + '</div></section>' : '') +
+      '<section class="exam-review">' +
+        '<h3 class="sec-title"><span class="dot"></span>答题卡 · 点击题号复盘</h3>' +
+        '<div class="sheet-grid exam-answer-grid" id="examGrid"></div>' +
+        '<div class="exam-review-body" id="examReview"></div>' +
+      '</section>';
+    $('dock').style.display = 'none';
+    var obz = $('offlineBox'); if (obz) obz.hidden = true;
+
+    const grid = $('examGrid');
+    grid.innerHTML = E.ids.map(function (id, i) {
+      const q = SLMock.qAtId(id);
+      const picked = E.answers[id];
+      const ok = picked !== undefined && q &&
+        (q.answer || []).map(function (k) { return SLMock.keyOf(q, k); }).indexOf(SLMock.keyOf(q, picked)) >= 0;
+      return '<div class="sheet-cell ' + (ok ? 'right' : 'wrong') + '" data-i="' + i + '">' + (i + 1) + '</div>';
+    }).join('');
+
+    function showOne(i) {
+      const q = SLMock.qAtId(E.ids[i]);
+      if (!q) return;
+      const picked = E.answers[q.id];
+      const rec = { picked: picked === undefined ? [] : [SLMock.idxToKey(q, picked)],
+                    ok: picked !== undefined &&
+                         (q.answer || []).map(function (k) { return SLMock.keyOf(q, k); }).indexOf(SLMock.keyOf(q, picked)) >= 0 };
+      $('examReview').innerHTML = SL.questionHTML(q, rec, { no: i + 1, bank: BANK });
+      SL.markFigRatio($('examReview'));
+      $('examReview').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    grid.addEventListener('click', function (e) {
+      const c = e.target.closest('.sheet-cell');
+      if (c) showOne(+c.dataset.i);
+    });
+    $('btnReview').addEventListener('click', function () { showOne(0); });
+    $('btnRetryWeak').addEventListener('click', function () {
+      // 取本次卷里得分最低的章节，重新组一套满题量的
+      const byCh = SLMock.statsByChapter();
+      if (!byCh.length) { SL.toast('没有章节数据'); return; }
+      const worst = byCh[0];
+      const pool = E.ids.map(function (id) { return SLMock.qAtId(id); })
+        .filter(function (q) { return q && (q.chapter || '未分类') === worst.chapter; });
+      if (!pool.length) { SL.toast('这一章没有题目'); return; }
+      const buckets = [{ key: worst.chapter, label: worst.chapter, questions: pool }];
+      const quota = {}; quota[worst.chapter] = Math.min(pool.length, 20);
+      SLMock.start({
+        buckets: buckets, quota: quota, mode: 'manual', count: quota[worst.chapter],
+        minutes: 0, title: worst.chapter + ' · 弱项强化',
+        bank: BANK, weakBoost: false, preferImg: true
+      });
+      location.href = 'quiz.html?slug=' + encodeURIComponent(BANK) + '&exam=1';
+    });
+
+    $('btnRetryWrong').addEventListener('click', function () {
+      // 只考这道卷里做错的题（未作答的也算进去）
+      const wrongIds = E.ids.filter(function (id) {
+        const q = SLMock.qAtId(id);
+        const picked = E.answers[id];
+        if (picked === undefined) return true;
+        const ans = (q.answer || []).map(function (k) { return SLMock.keyOf(q, k); });
+        return ans.indexOf(SLMock.keyOf(q, picked)) < 0;
+      });
+      if (!wrongIds.length) { SL.toast('这卷全对，没有错题'); return; }
+      const buckets = [];
+      wrongIds.forEach(function (id) {
+        const q = SLMock.qAtId(id);
+        if (!q) return;
+        const ch = q.chapter || '未分类';
+        let b = buckets.find(function (x) { return x.key === ch; });
+        if (!b) { b = { key: ch, label: ch, questions: [] }; buckets.push(b); }
+        b.questions.push(q);
+      });
+      const quota = {};
+      buckets.forEach(function (b) { quota[b.key] = b.questions.length; });
+      SLMock.start({
+        buckets: buckets, quota: quota, mode: 'manual',
+        count: wrongIds.length, minutes: 0,
+        title: '错题重考', bank: BANK, weakBoost: false, preferImg: true
+      });
+      location.href = 'quiz.html?slug=' + encodeURIComponent(BANK) + '&exam=1';
+    });
+    $('btnAgain').addEventListener('click', function () { openSetup(); });
+    $('btnBackSubject').addEventListener('click', function () {
+      location.href = 'subject.html?slug=' + realSlug;
+    });
+  }
+
+  // mock.js 按需加载：等它加载完再挂回调（exam 分支会 await loadScript）
+  function bindMockFinish() {
+    if (!window.SLMock) return;
+    window.SLMock.onFinish = function (v, timedOut) { showResult(v, timedOut); };
+  }
+
+  /* ---- 考试设置弹窗 ---- */
+  async function openSetup() {
+    // 组卷/考试模块按需加载（不进首屏）
+    if (!window.SLMock) {
+      try { await SL.loadScript('js/mock.js'); }
+      catch (e) { SL.toast('考试模块加载失败，请刷新重试'); return; }
+    }
+    bindMockFinish();
+    // 组卷在独立页面做（跨科目 + 章节自由组合需要空间）
+    var back = '?slug=' + encodeURIComponent(realSlug) +
+      (CH ? '&ch=' + encodeURIComponent(CH) : '') +
+      (KIND ? '&kind=' + KIND : '');
+    location.href = 'paper.html' + back;
+  }
+
+
+  function bindExamUI() {
+    if (examUIReady) return;
+    examUIReady = true;
+    // 交卷按钮
+    var sb = $('btnSubmit');
+    if (sb) sb.addEventListener('click', function () { finishExam(); });
+
+    // 上一题 / 下一题 / 答题卡跳转（考试模式专用）
+    $('btnNext').addEventListener('click', function () {
+      if (MODE !== 'exam') return;
+      if (E.position < E.ids.length - 1) examGo(E.position + 1);
+      else finishExam();
+    });
+    $('btnPrev').addEventListener('click', function () {
+      if (MODE !== 'exam') return;
+      examGo(E.position - 1);
+    });
+    // 考试分支会提前 return，走不到 run() 末尾那套绑定，所以这里必须自己绑一份。
+    // 用 data 标记防止和 run() 末尾那套重复（重复会导致跳两次）。
+    if (!$('sheetGrid').dataset.examBound) {
+      $('sheetGrid').dataset.examBound = '1';
+      $('sheetGrid').addEventListener('click', function (e) {
+        if (MODE !== 'exam') return;
+        const c = e.target.closest('.sheet-cell');
+        if (c) { examGo(+c.dataset.i); $('sheet').classList.remove('open'); }
+      });
+    }
+
+    // 考试中的作答
+    $('q').addEventListener('click', function (e) {
+      const flag = e.target.closest('[data-act="exam-flag"]');
+      if (flag) {
+        const q = SLMock.qAt(SLMock.EXAM.position);
+        if (q) {
+          const on = SLMock.toggleFlag(q.id);
+          SL.toast(on ? '已标记，交卷前可回来看' : '已取消标记');
+        }
+        examDraw();
+        return;
+      }
+      const b = e.target.closest('[data-act="exam-pick"]');
+      if (!b) return;
+      SLMock.select(+b.dataset.i);
+      examDraw();
+    });
+    // 键盘（练习与考试分开监听，考试时练习的监听器会因 MODE 判断而跳过）
+    document.addEventListener('keydown', function (e) {
+      if (MODE !== 'exam') return;
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const q = SLMock.qAt(E.position);
+      if (!q) return;
+      const k = e.key;
+      if (k === 'ArrowLeft') { e.preventDefault(); examGo(E.position - 1); return; }
+      if (k === 'ArrowRight' || k === ' ' || k === 'Enter') {
+        e.preventDefault();
+        if (E.position < E.ids.length - 1) examGo(E.position + 1); else finishExam();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && k === 'Enter') { e.preventDefault(); finishExam(); return; }
+      if (k === 'f' || k === 'F') {
+        e.preventDefault();
+        const qq = SLMock.qAt(SLMock.EXAM.position);
+        if (qq) SLMock.toggleFlag(qq.id);
+        examDraw();
+        return;
+      }
+      const n = /^[1-8]$/.test(k) ? +k - 1 : 'abcdefgh'.indexOf(k.toLowerCase());
+      if (n >= 0 && n < (q.options || []).length) { e.preventDefault(); SLMock.select(n); examDraw(); }
+    });
+  }
+
+  /* ================= 启动 ================= */
+
+  async function run() {
+    try {
+      const meta = await SL.index();
+      // 识图已并入病理学题库，统一走 SL.subject；旧路由 pathoimg 映射到 patho
+      const data = await SL.subject(realSlug);
+      META = meta.subjects.find(function (s) { return s.slug === realSlug; });
+      if (!META) throw new Error('找不到科目 ' + realSlug);
+      if (KIND) {
+        META = Object.assign({}, META, { name: META.name });
+      }
+
+      // 题库分片：按需加载，不整库下载
+      //  · 指定了章节 → 只拉那一片
+      //  · 没有任何筛选 → 先拉一片把首屏做出来，翻到底再拉下一片
+      //  · 有筛选（kind/state/kw）→ 需要在全部题目里筛，只能全部分片都拉
+      let questions = data.questions || [];
+      const chapters = data.chapters || [];
+      const NEED_ALL = !!(KIND || STATE || KW);
+      if (!questions.length && chapters.length) {
+        LOADER = await SL.lazySubject(realSlug);
+        if (CH) {
+          const hit = chapters.filter(function (c) { return c.name === CH; });
+          if (hit.length) questions = await SL.loadChapters(realSlug, [hit[0].key]);
+          else questions = await LOADER.loadFirst();
+        } else if (NEED_ALL) {
+          // 有筛选条件：必须加载全部分片才能筛出结果
+          questions = await LOADER.loadAll();
+        } else {
+          questions = await LOADER.loadFirst();
+        }
+        // 空闲时把该科目剩下的分片预先缓存（之后离线也能翻页）
+        if (LOADER.hasMore()) LOADER.prefetch();
+        // 当前已加载题目里的图片也预取
+        LOADER.prefetchImages(40);
+        // 手动离线保存入口
+        const ob = $('offlineBox');
+        if (ob) {
+          ob.hidden = false;
+          $('btnOffline').onclick = async function () {
+            const tip = $('offlineTip');
+            tip.textContent = '保存中 0%…';
+            try {
+              const r = await LOADER.saveOffline(function (d, t) {
+                tip.textContent = '保存中 ' + Math.round(d * 100 / t) + '%…';
+              });
+              tip.textContent = '已保存 ' + r.chapters + ' 章 + ' + r.images + ' 张图，之后断网也能刷';
+            } catch (e) {
+              tip.textContent = '保存失败：' + (e && e.message || e);
+            }
+          };
+        }
+      }
+
+      SL._quizRef = null;
+      quiz = new SL.Quiz({
+        bank: BANK, questions: questions, pageSize: 1, mount: $('q'),
+        onChange: function () { head(); sheet(); },
+        onRender: function () {}
+      });
+      SL._quizRef = quiz;
+      quiz.filter.chapter = CH;
+      quiz.filter.state = STATE;
+      quiz.filter.kw = KW;
+      quiz.filter.src = SRC;
+      quiz.filter.kind = KIND;   // 图片形态筛选：大体/镜下/配对/四图
+      if (WRONG_IDS) quiz.filter.ids = WRONG_IDS.split(',').filter(Boolean);
+      if (IDS) quiz.filter.ids = IDS.split(',').filter(Boolean);
+      quiz.apply();
+      // 兼容旧链接：章节名不属于当前题库时（如历史上识图页写的 chapter），忽略该筛选
+      if (CH && !quiz.list.length) {
+        quiz.filter.chapter = '';
+        quiz.apply();
+        if (quiz.list.length) {
+          $('whereS').textContent = '原章节已不存在，已显示全部章节';
+        }
+      }
+      SL.bindZoom();
+
+
+      if (IS_EXAM) {
+        // 考试模式必须先把 mock.js 加载好
+        if (!window.SLMock) {
+          try { await SL.loadScript('js/mock.js'); }
+          catch (e) {
+            $('q').innerHTML = SL.empty('考试模块加载失败', '请刷新页面重试', '!');
+            return;
+          }
+        }
+        bindMockFinish();
+        // 考试模式：从 localStorage 恢复（题目本体也存着，不依赖分片）
+        if (!SLMock.resume()) {
+          location.href = 'paper.html?slug=' + encodeURIComponent(realSlug);
+          return;
+        }
+        // 补齐：万一某些题没存进来，从当前已加载的题目里找
+        E.qmap = E.qmap || {};
+        quiz.all.forEach(function (q) { if (!E.qmap[q.id]) E.qmap[q.id] = q; });
+        $('sheet').classList.add('exam-mode');
+        $('btnMark').style.display = 'none';
+        $('btnKnown').style.display = 'none';
+        MODE = 'exam';
+        // 考试模式不需要「离线保存本题库」（题目已随考试存在本地）
+        var obx = $('offlineBox'); if (obx) obx.hidden = true;
+        $('btnSubmit').hidden = false;
+        bindExamUI();
+        examDraw();
+        return;
+      }
+
+      idx = Math.min(START, Math.max(0, quiz.list.length - 1));
+      if (FOCUS) {
+        const fi = quiz.list.findIndex(function (q) { return q.id === FOCUS; });
+        if (fi >= 0) idx = fi;
+      }
+
+      // 事件
+      $('btnBack').addEventListener('click', function () {
+        location.href = 'subject.html?slug=' + realSlug;
+      });
+      $('btnSheet').addEventListener('click', function () {
+        $('sheet').classList.toggle('open');
+      });
+      $('sheetGrid').addEventListener('click', function (e) {
+        const c = e.target.closest('.sheet-cell');
+        if (!c) return;
+        if (MODE === 'exam') { examGo(+c.dataset.i); $('sheet').classList.remove('open'); return; }
+        go(+c.dataset.i); $('sheet').classList.remove('open');
+      });
+      $('btnPrev').addEventListener('click', function () {
+        if (MODE === 'exam') { examGo(E.position - 1); return; }
+        go(idx - 1);
+      });
+      $('btnNext').addEventListener('click', function () {
+        if (MODE === 'exam') {
+          if (E.position < E.ids.length - 1) examGo(E.position + 1); else finishExam();
+          return;
+        }
+        go(idx + 1);
+      });
+      $('btnMark').addEventListener('click', function () { if (curQ()) quiz.toggle(K.mark, curQ()); });
+      $('btnKnown').addEventListener('click', function () { if (curQ()) quiz.toggle(K.known, curQ()); });
+
+      // 键盘
+      document.addEventListener('keydown', function (e) {
+        if (MODE === 'exam') return;   // 考试模式由 bindExamUI 的监听器处理
+        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const q = curQ();
+        if (!q) return;
+        const k = e.key;
+        if (k === 'ArrowLeft') { e.preventDefault(); go(idx - 1); return; }
+        if (k === 'ArrowRight' || k === ' ' || k === 'Enter') {
+          e.preventDefault();
+          const r = quiz.rec(q);
+          if (q.multiple && !r.picked && r._sel && r._sel.length) { quiz.submit(q); return; }
+          go(idx + 1); return;
+        }
+        if (k === 'm' || k === 'M') { quiz.toggle(K.mark, q); return; }
+        if (k === 'k' || k === 'K') { quiz.toggle(K.known, q); return; }
+        if (k === 'u' || k === 'U') { quiz.undo(q); return; }
+        if (k === 'e' || k === 'E') {
+          // 排除上一个选项（配合鼠标移到选项上时用）
+          const sel = document.querySelector('.opt.sel');
+          if (sel) quiz.toggleElim(q, +sel.dataset.i);
+          return;
+        }
+        // 1-8 或 A-H 选答案
+        const n = /^[1-8]$/.test(k) ? +k - 1 : 'abcdefgh'.indexOf(k.toLowerCase());
+        if (n >= 0 && n < (q.options || []).length) {
+          e.preventDefault();
+          quiz.pick(q, n);
+        }
+      });
+
+      draw();
+
+      // 顶栏加「模拟考试」入口
+      const btn = document.createElement('button');
+      btn.className = 'btn primary sm';
+      btn.id = 'btnExam';
+      btn.textContent = '模拟考试';
+      btn.addEventListener('click', openSetup);
+      $('btnSheet').before(btn);
+    } catch (e) {
+      $('q').innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

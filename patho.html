@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>病理识图 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script>
+// 病理识图已并入「题库 → 病理学」，这里只做兼容跳转：
+// 保留旧链接可用（收藏、书签、分享），并按原筛选条件转发到病理学。
+(function () {
+  'use strict';
+  var q = new URLSearchParams(location.search);
+  var kind = q.get('kind') || q.get('type') || '';
+  var ch = q.get('ch') || '';
+  var p = new URLSearchParams();
+  p.set('slug', 'patho');
+  if (kind) p.set('kind', kind);
+  if (ch) p.set('ch', ch);
+  location.replace('subject.html?' + p.toString());
+})();
+</script>
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+<main class="wrap page">
+  <div class="empty">
+    <div class="empty-ico">图</div>
+    <p class="empty-t">正在跳转到病理学 · 病理识图…</p>
+    <p class="empty-s">如果没自动跳转，请点 <a href="subject.html?slug=patho" style="color:var(--brand);font-weight:600">这里</a></p>
+  </div>
+</main>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学习记录 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">学习记录</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">学习记录</h1>
+    <p class="page-sub">每一次作答都留了痕。按科目、章节回看，也可以看模拟考试的场次成绩。</p>
+  </div>
+
+  <div id="statsBox"></div>
+
+  <div class="hist-tabs" id="histTabs">
+    <button type="button" data-tab="practice" class="on">答题记录</button>
+    <button type="button" data-tab="exams">考试记录</button>
+    <button type="button" data-tab="trend">趋势</button>
+  </div>
+
+  <div id="histBody"><div class="skel" style="height:200px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('history');
+  const $ = function (id) { return document.getElementById(id); };
+  const K = SL.store.K;
+  let TAB = 'practice';
+
+  /* ---------------- 顶部概况 ---------------- */
+  async function renderStats() {
+    const g = SL.store.global();
+    const streak = SL.streak();
+    const daily = SL.dailyStats(14);
+    const todayAns = daily.length ? daily[daily.length - 1].answered : 0;
+    $('statsBox').innerHTML =
+      '<div class="set-metrics">' +
+        m('累计作答', g.done) +
+        m('正确率', g.done ? g.acc + '%' : '—') +
+        m('今日作答', todayAns) +
+        m('连续学习', streak.count ? streak.count + ' 天' : '—') +
+      '</div>';
+    // 题库索引异步加载，拿到后刷新科目名
+    if (!SL._idx) {
+      try {
+        await SL.index();
+        renderPractice();
+      } catch (e) { /* ignore */ }
+    }
+  }  function m(k, v) {
+    return '<div class="set-metric"><div class="set-metric-v">' + SL.esc(String(v)) +
+      '</div><div class="set-metric-k">' + SL.esc(k) + '</div></div>';
+  }
+
+  /* ---------------- 答题记录 ---------------- */
+  function renderPractice() {
+    const hist = SL.store.allHistory();
+    // 汇总成 科目 → 章节 → 题 的层级
+    const byBank = {};
+    let total = 0;
+    for (const bank in hist) {
+      byBank[bank] = { attempts: 0, qs: {} };
+      for (const id in hist[bank]) {
+        const list = hist[bank][id];
+        if (!list.length) continue;
+        byBank[bank].attempts += list.length;
+        total += list.length;
+        byBank[bank].qs[id] = list;
+      }
+    }
+    const banks = Object.keys(byBank).sort(function (a, b) {
+      return byBank[b].attempts - byBank[a].attempts;
+    });
+    if (!total) {
+      $('histBody').innerHTML = SL.empty('还没有作答记录', '去题库刷几道题，这里就会有记录', '◷');
+      return;
+    }
+    $('histBody').innerHTML = banks.map(function (bank) {
+      const items = Object.keys(byBank[bank].qs).map(function (id) {
+        return rowFor(bank, id, byBank[bank].qs[id]);
+      }).join('');
+      return '<details class="hist-folder"><summary>' +
+        '<span class="hist-folder-t">' + SL.esc(SL.subjectName ? SL.subjectName(bank) : bank) + '</span>' +
+        '<span class="hist-folder-n">' + byBank[bank].attempts + ' 次作答 · ' + Object.keys(byBank[bank].qs).length + ' 题</span>' +
+        '</summary><div class="hist-folder-b">' + items + '</div></details>';
+    }).join('');
+  }
+
+  function rowFor(bank, id, list) {
+    const wrong = list.filter(function (r) { return r.ok === false; }).length;
+    const right = list.filter(function (r) { return r.ok === true; }).length;
+    const last = list[list.length - 1];
+    const cls = last && last.ok === true ? 'right' : 'wrong';
+    const label = last && last.ok === true ? '✓' : '✕';
+    const when = last && last.t ? new Date(last.t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    return '<div class="hist-row ' + cls + '" data-bank="' + SL.esc(bank) + '" data-id="' + SL.esc(id) + '">' +
+      '<span class="hist-badge">' + label + '</span>' +
+      '<span class="hist-row-main">' +
+        '<span class="hist-row-t">' + SL.esc(id) + '</span>' +
+        '<span class="hist-row-s">共 ' + list.length + ' 次 · 对 ' + right + ' 错 ' + wrong + '</span>' +
+      '</span>' +
+      '<span class="hist-row-time">' + when + '</span>' +
+      '<span class="hist-row-go">回顾 ›</span>' +
+    '</div>';
+  }
+
+  /* ---------------- 考试记录 ---------------- */
+  function renderExams() {
+    let log = [];
+    try { log = JSON.parse(localStorage.getItem(K.examLog) || '[]'); } catch (e) { log = []; }
+    if (!log.length) {
+      $('histBody').innerHTML = SL.empty('还没有模拟考试记录', '在刷题页点「模拟考试」考一套', '∅');
+      return;
+    }
+    $('histBody').innerHTML = log.map(function (e) {
+      const pct = e.total ? Math.round(e.correct * 100 / e.total) : 0;
+      const items = (e.items || []).map(function (it, i) {
+        return '<div class="hist-row ' + (it.ok ? 'right' : 'wrong') + '">' +
+          '<span class="hist-badge">' + (it.ok ? '✓' : '✕') + '</span>' +
+          '<span class="hist-row-main"><span class="hist-row-t">第 ' + (i + 1) + ' 题</span>' +
+          '<span class="hist-row-s">' + SL.esc(it.qid) + '</span></span>' +
+          '<span class="hist-row-time">' + (it.picked === undefined ? '未答' : '选 ' + SL.esc(String.fromCharCode(65 + it.picked))) + '</span>' +
+        '</div>';
+      }).join('');
+      return '<details class="hist-folder"><summary>' +
+        '<span class="hist-folder-t">' + SL.esc(e.title || '模拟考试') + '</span>' +
+        '<span class="hist-folder-n">' + new Date(e.at).toLocaleDateString('zh-CN') + ' · ' +
+          fmtDur(e.duration) + ' · ' + e.correct + '/' + e.total + ' 题</span>' +
+        '<span class="hist-score">' + pct + '</span>' +
+        '</summary><div class="hist-folder-b">' + items + '</div></details>';
+    }).join('');
+  }
+  function fmtDur(sec) {
+    sec = Math.max(0, sec || 0);
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return m + ' 分 ' + String(s).padStart(2, '0') + ' 秒';
+  }
+
+  /* ---------------- 趋势 ---------------- */
+  function renderTrend() {
+    const daily = SL.dailyStats(14);
+    const max = Math.max(1, ...daily.map(function (d) { return d.answered; }));
+    $('histBody').innerHTML =
+      '<section class="set-panel"><h2 class="card-title">最近 14 天</h2>' +
+      '<div class="trend">' +
+        daily.map(function (d) {
+          const h = Math.round(d.answered / max * 100);
+          const acc = d.answered ? Math.round(d.correct * 100 / d.answered) : 0;
+          return '<div class="trend-col" title="' + d.date + '　' + d.answered + ' 题 · 正确率 ' + acc + '%">' +
+            '<div class="trend-bar-wrap"><div class="trend-bar" style="height:' + Math.max(3, h) + '%"></div>' +
+            '<div class="trend-bar-ok" style="height:' + Math.max(0, Math.round(d.correct / max * 100)) + '%"></div></div>' +
+            '<div class="trend-x">' + d.date.slice(5) + '</div>' +
+            '<div class="trend-n">' + d.answered + '</div>' +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      '<p class="small muted" style="margin-top:12px">深色为答题量，浅色为答对量；柱下数字是当天题数。</p>' +
+      '</section>';
+  }
+
+  /* ---------------- 单题回顾 ---------------- */
+  async function openReview(bank, id) {
+    let qs = [];
+    try {
+      qs = await SL.subjectQuestions(bank);
+    } catch (e) {
+      SL.toast('找不到这个题的题库了');
+      return;
+    }
+    const q = qs.find(function (x) { return x.id === id; });
+    if (!q) { SL.toast('题目已不在题库中'); return; }
+    const hist = SL.store.historyOf(bank)[id] || [];
+    const last = hist[hist.length - 1] || {};
+    const rec = { picked: last.picked || [], ok: last.ok };
+    const box = document.createElement('div');
+    box.className = 'hist-review';
+    box.innerHTML = '<div class="hist-review-h"><span>题目回顾</span>' +
+      '<button type="button" class="btn sm" data-close>关闭</button></div>' +
+      '<div class="hist-review-b"></div>';
+    document.body.appendChild(box);
+    box.querySelector('.hist-review-b').innerHTML = SL.questionHTML(q, rec, { no: '', bank: bank });
+    SL.markFigRatio(box);
+    SL.bindZoom(box);
+    box.addEventListener('click', function (e) {
+      if (e.target.closest('[data-close]') || e.target === box) box.remove();
+    });
+    document.addEventListener('keydown', function esc(e) {
+      if (e.key === 'Escape') { box.remove(); document.removeEventListener('keydown', esc); }
+    });
+  }
+
+  /* ---------------- 事件 ---------------- */
+  $('histTabs').addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    TAB = b.dataset.tab;
+    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    draw();
+  });
+  $('histBody').addEventListener('click', function (e) {
+    const r = e.target.closest('.hist-row[data-id]');
+    if (r) openReview(r.dataset.bank, r.dataset.id);
+  });
+
+  function draw() {
+    renderStats();
+    if (TAB === 'practice') renderPractice();
+    else if (TAB === 'exams') renderExams();
+    else renderTrend();
+  }
+  draw();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

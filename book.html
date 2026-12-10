@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阅读 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span>
+    <a href="books.html">教材手册</a><span class="sep">/</span><span class="cur" id="crumbName">…</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title" id="title">…</h1>
+    <p class="page-sub" id="sub"></p>
+  </div>
+
+  <div class="reader">
+    <aside class="reader-side">
+      <p class="side-t">页码导航</p>
+      <input type="range" class="page-slider" id="slider" min="0" value="0">
+      <div class="side-pages"><span id="pgNow">—</span><span id="pgAll">—</span></div>
+
+      <p class="side-t" style="margin-top:18px">全文搜索</p>
+      <input class="tb-input" id="q" type="search" placeholder="输入关键词回车" style="width:100%;min-width:0">
+      <div id="hitInfo" style="font-size:12px;color:var(--ink-4);margin:7px 0 2px"></div>
+      <div class="hit-list" id="hits"></div>
+    </aside>
+
+    <section class="reader-main">
+      <div class="reader-toolbar">
+        <button class="btn sm" id="btnPrev">‹ 上一页</button>
+        <button class="btn sm" id="btnNext">下一页 ›</button>
+        <span class="tb-spacer"></span>
+        <span class="tb-label">字号</span>
+        <div class="seg" id="segSize">
+          <button data-v="14.5">小</button>
+          <button data-v="16" class="on">中</button>
+          <button data-v="18">大</button>
+          <button data-v="20">特大</button>
+        </div>
+        <button class="btn sm ghost" id="btnTop">↑ 顶部</button>
+      </div>
+      <div class="reader-body" id="body"><div class="skel" style="height:400px"></div></div>
+    </section>
+  </div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('books');
+  const slug = SL.qs('slug', 'internal');
+  const KW = SL.qs('q', '');
+  const $ = function (id) { return document.getElementById(id); };
+  let B = null, cur = 0, HITS = [], hitIdx = -1;
+
+  function esc(s) { return SL.esc(s); }
+
+  function renderPage(i, scroll) {
+    cur = Math.max(0, Math.min(B.content.length - 1, i));
+    const pg = B.content[cur];
+    const kw = $('q').value.trim();
+    let h = '<div class="pg-mark" id="pg-' + cur + '">第 ' + pg.page + ' 页</div>';
+    h += pg.paras.map(function (p) {
+      let t = esc(p);
+      if (kw) {
+        const re = new RegExp('(' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+        t = t.replace(re, '<mark>$1</mark>');
+      }
+      return '<p>' + t + '</p>';
+    }).join('');
+    $('body').innerHTML = h;
+    $('slider').value = cur;
+    $('pgNow').textContent = '第 ' + pg.page + ' 页';
+    $('pgAll').textContent = '共 ' + B.content.length + ' 页';
+    $('btnPrev').disabled = cur === 0;
+    $('btnNext').disabled = cur >= B.content.length - 1;
+
+    // 记录阅读进度
+    const rd = SL.store.get(SL.store.K.read, {});
+    rd[slug] = pg.page;
+    SL.store.set(SL.store.K.read, rd);
+
+    if (scroll !== false) window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function search(kw) {
+    HITS = [];
+    if (!kw) { $('hits').innerHTML = ''; $('hitInfo').textContent = ''; return; }
+    const low = kw.toLowerCase();
+    for (let i = 0; i < B.content.length; i++) {
+      const pg = B.content[i];
+      for (let j = 0; j < pg.paras.length; j++) {
+        if (pg.paras[j].toLowerCase().indexOf(low) >= 0) {
+          HITS.push({ i: i, page: pg.page, text: pg.paras[j] });
+          break;   // 每页只取第一处
+        }
+      }
+      if (HITS.length >= 200) break;
+    }
+    hitIdx = -1;
+    $('hitInfo').textContent = HITS.length ? '命中 ' + HITS.length + ' 页' + (HITS.length >= 200 ? '（已截断）' : '') : '没有命中';
+    $('hits').innerHTML = HITS.slice(0, 60).map(function (h, n) {
+      const p = h.text;
+      const k = p.toLowerCase().indexOf(low);
+      const s = Math.max(0, k - 22);
+      const snip = (s > 0 ? '…' : '') + esc(p.slice(s, s + 90)) + (s + 90 < p.length ? '…' : '');
+      return '<div class="hit" data-n="' + n + '"><div class="hit-p">第 ' + h.page + ' 页</div>' +
+        '<div class="hit-t">' + snip + '</div></div>';
+    }).join('');
+  }
+
+  async function run() {
+    try {
+      B = await SL.book(slug);
+      document.title = B.name + ' · 教材手册';
+      $('crumbName').textContent = B.name;
+      $('title').textContent = B.name;
+      $('sub').textContent = (B.edition ? '第 ' + B.edition + ' 版 · ' : '') + B.subject + ' · ' +
+        B.pages + ' 页 · ' + SL.fmt(Math.round(B.chars / 10000)) + ' 万字';
+
+      $('slider').max = B.content.length - 1;
+      const rd = SL.store.get(SL.store.K.read, {})[slug];
+      let start = 0;
+      if (rd) {
+        const j = B.content.findIndex(function (p) { return p.page >= rd; });
+        if (j >= 0) start = j;
+      }
+      if (KW) { $('q').value = KW; }
+
+      // 字号
+      const pref = SL.store.get(SL.store.K.pref, {});
+      if (pref.readSize) {
+        document.documentElement.style.setProperty('--read-size', pref.readSize + 'px');
+        $('segSize').querySelectorAll('button').forEach(function (b) {
+          b.classList.toggle('on', b.dataset.v === String(pref.readSize));
+        });
+      }
+      $('segSize').addEventListener('click', function (e) {
+        const b = e.target.closest('button');
+        if (!b) return;
+        const v = parseFloat(b.dataset.v);
+        document.documentElement.style.setProperty('--read-size', v + 'px');
+        this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        const p = SL.store.get(SL.store.K.pref, {});
+        p.readSize = v;
+        SL.store.set(SL.store.K.pref, p);
+      });
+
+      $('slider').addEventListener('input', function () { renderPage(+this.value); });
+      $('btnPrev').addEventListener('click', function () { renderPage(cur - 1); });
+      $('btnNext').addEventListener('click', function () { renderPage(cur + 1); });
+      $('btnTop').addEventListener('click', function () { window.scrollTo({ top: 0, behavior: 'smooth' }); });
+
+      $('q').addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { search(this.value.trim()); renderPage(cur, false); }
+        if (e.key === 'Escape') { this.value = ''; search(''); renderPage(cur, false); }
+      });
+      $('hits').addEventListener('click', function (e) {
+        const h = e.target.closest('.hit');
+        if (!h) return;
+        const n = +h.dataset.n;
+        hitIdx = n;
+        renderPage(HITS[n].i);
+      });
+
+      document.addEventListener('keydown', function (e) {
+        if (e.target.tagName === 'INPUT') return;
+        if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); renderPage(cur - 1); }
+        if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { e.preventDefault(); renderPage(cur + 1); }
+      });
+
+      renderPage(start);
+      if (KW) { search(KW); if (HITS.length) renderPage(HITS[0].i, false); }
+    } catch (e) {
+      $('body').innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

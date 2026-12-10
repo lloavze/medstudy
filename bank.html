@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>题库 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">题库</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">题库</h1>
+    <p class="page-sub">按科目与章节整理的医学专业题库，答完即看解析。</p>
+    <div class="stat-row" id="stats"></div>
+  </div>
+
+  <div class="toolbar">
+    <span class="tb-label">分组</span>
+    <div class="seg" id="segGroup"></div>
+    <span class="tb-label" style="margin-left:6px">排序</span>
+    <select class="tb-select" id="selSort">
+      <option value="def">默认顺序</option>
+      <option value="n">题量从多到少</option>
+      <option value="prog">未完成优先</option>
+    </select>
+    <span class="tb-spacer"></span>
+    <input class="tb-input" id="kw" type="search" placeholder="筛选科目名…">
+  </div>
+
+  <div id="list"><div class="skel" style="height:120px;margin-bottom:12px"></div>
+    <div class="skel" style="height:120px;margin-bottom:12px"></div>
+    <div class="skel" style="height:120px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('bank');
+  const ICON = {
+    '局部解剖学': '局', '系统解剖学': '系', '组织学与胚胎学': '胚', '生理学': '生',
+    '生物化学与分子生物学': '化', '细胞生物学': '胞', '病原生物学': '微', '病理学': '病',
+    '病理生理学': '病', '药理学': '药', '诊断学': '诊', '内科学': '内', '外科学': '外',
+    '妇产科学': '妇', '儿科学': '儿', '神经病学': '神', '传染病学': '传', '急诊医学': '急',
+    '麻醉学': '麻', '眼科学': '眼', '耳鼻咽喉科学': '耳', '皮肤与性病学': '皮',
+    '精神病学': '精', '肿瘤学': '肿', '影像医学': '影', '全科医学': '全', '临床综合': '综'
+  };
+
+  let IDX = null, GROUP = '', SORT = 'def', KW = '';
+
+  function card(s) {
+    const st = SL.store.stats(s.slug, s.count);
+    const pct = s.count ? Math.round(st.done * 100 / s.count) : 0;
+    const done = st.done >= s.count && s.count > 0;
+    const isPatho = s.slug === 'patho';
+    return '<a class="subj" href="subject.html?slug=' + s.slug + '">' +
+      '<div class="subj-top"><div class="subj-ico"' + (done ? ' style="background:linear-gradient(135deg,#1a7a4c,#3d9a6c)"' : '') + '>' +
+      (ICON[s.name] || s.name.charAt(0)) + '</div>' +
+      '<div style="min-width:0"><p class="subj-name">' + SL.esc(s.name) + '</p>' +
+      '<p class="subj-meta">' + s.chapters.length + ' 章 · ' + SL.fmt(s.count) + ' 题</p></div></div>' +
+      '<div class="subj-chips">' +
+      (isPatho ? '<span class="chip" style="color:var(--brand);border-color:#cfe5ea">含 376 道识图题</span>' : '') +
+      (st.wrong ? '<span class="chip" style="color:var(--bad);border-color:#f0c4c1">错题 <b style="color:var(--bad)">' + st.wrong + '</b></span>' : '') +
+      '</div>' +
+      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="prog-t"><span>' + pct + '% 完成</span><span>' + (s.count - st.done) + ' 题待刷</span></div>' +
+      '</a>';
+  }
+
+  function render() {
+    let subs = IDX.subjects.slice();
+    if (GROUP) subs = subs.filter(function (s) { return s.group === GROUP; });
+    if (KW) subs = subs.filter(function (s) { return s.name.indexOf(KW) >= 0; });
+    if (SORT === 'n') subs.sort(function (a, b) { return b.count - a.count; });
+    else if (SORT === 'prog') {
+      subs.sort(function (a, b) {
+        const pa = SL.store.stats(a.slug, a.count).done / (a.count || 1);
+        const pb = SL.store.stats(b.slug, b.count).done / (b.count || 1);
+        return pa - pb || b.count - a.count;
+      });
+    }
+
+    const list = document.getElementById('list');
+    if (!subs.length) { list.innerHTML = SL.empty('没有匹配的科目', '换个关键词或分组'); return; }
+
+    if (SORT !== 'def' || KW) {
+      list.innerHTML = '<div class="subj-grid">' + subs.map(card).join('') + '</div>';
+      return;
+    }
+
+    // 默认按分组
+    const groups = {};
+    subs.forEach(function (s) { (groups[s.group] = groups[s.group] || []).push(s); });
+    list.innerHTML = Object.keys(groups).map(function (g) {
+      const arr = groups[g];
+      const n = arr.reduce(function (a, s) { return a + s.count; }, 0);
+      const dn = arr.reduce(function (a, s) { return a + SL.store.stats(s.slug, s.count).done; }, 0);
+      return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(g) +
+        '<span class="sec-count">' + arr.length + ' 科 · ' + SL.fmt(n) + ' 题 · 已刷 ' + dn + '</span></h2></div>' +
+        '<div class="subj-grid">' + arr.map(card).join('') + '</div>';
+    }).join('');
+  }
+
+  async function run() {
+    try {
+      IDX = await SL.index();
+      const g = SL.store.global();
+      const total = IDX.total + IDX.patho;
+
+      document.getElementById('stats').innerHTML =
+        '<span class="stat-chip brand">科目 <b>' + IDX.subjects.length + '</b></span>' +
+        '<span class="stat-chip brand">题目 <b>' + SL.fmt(total) + '</b></span>' +
+        '<span class="stat-chip accent">已刷 <b>' + SL.fmt(g.done) + '</b></span>' +
+        '<span class="stat-chip accent">正确率 <b>' + (g.done ? g.acc + '%' : '—') + '</b></span>' +
+        '<a class="stat-chip link" href="review.html?r=marked">收藏 <b>' +
+          (window.SL.store3 ? SL.store3.stat().marked : 0) + '</b> ›</a>' +
+        '<a class="stat-chip link" href="review.html?r=wrong">错题 <b>' +
+          (window.SL.store3 ? SL.store3.stat().wrong : 0) + '</b> ›</a>';
+      const gnames = [];
+      IDX.subjects.forEach(function (s) { if (gnames.indexOf(s.group) < 0) gnames.push(s.group); });
+      document.getElementById('segGroup').innerHTML =
+        '<button class="on" data-g="">全部</button>' +
+        gnames.map(function (n) { return '<button data-g="' + SL.esc(n) + '">' + SL.esc(n) + '</button>'; }).join('');
+      document.getElementById('segGroup').addEventListener('click', function (e) {
+        const b = e.target.closest('button');
+        if (!b) return;
+        GROUP = b.dataset.g;
+        this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        render();
+      });
+
+      document.getElementById('selSort').addEventListener('change', function () { SORT = this.value; render(); });
+      document.getElementById('kw').addEventListener('input', function () { KW = this.value.trim(); render(); });
+
+      render();
+    } catch (e) {
+      document.getElementById('list').innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

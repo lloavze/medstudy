@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>错题本 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+.wb-sum{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 18px}
+.wb-card{flex:1 1 0;min-width:112px;background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;padding:12px 14px}
+.wb-card b{display:block;font-size:20px;line-height:1.3;font-weight:700}
+.wb-card span{font-size:12px;color:var(--ink3)}
+.wb-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.wb-chip{border:1px solid var(--line);background:var(--panel);color:var(--ink2);
+  padding:6px 13px;border-radius:99px;font-size:13px;cursor:pointer;transition:.15s;font-family:inherit}
+.wb-chip:hover{border-color:#c6d4e8}
+.wb-chip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.wb-item{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+  padding:18px 20px;margin-bottom:12px}
+.wb-tag{display:inline-block;font-size:11.5px;color:var(--ink3);background:var(--bg);
+  border-radius:6px;padding:2px 8px;margin-right:6px}
+.wb-stem{font-size:15px;line-height:1.7;margin:8px 0 12px;font-weight:500}
+.wb-opt{display:flex;gap:8px;padding:5px 10px;border-radius:8px;font-size:14px;
+  line-height:1.6;margin-bottom:3px}
+.wb-opt .k{flex:0 0 18px;font-weight:600;color:var(--ink3)}
+.wb-opt.ok{background:var(--ok-soft);color:var(--ink)}
+.wb-opt.ok .k{color:var(--ok)}
+.wb-opt.bad{background:var(--bad-soft);color:var(--ink)}
+.wb-opt.bad .k{color:var(--bad)}
+.wb-exp{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:8px;
+  font-size:13.5px;line-height:1.7;color:var(--ink2)}
+.wb-act{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.wb-btn{border:1px solid var(--line);background:var(--panel);color:var(--ink2);
+  padding:5px 12px;border-radius:8px;font-size:13px;cursor:pointer;font-family:inherit}
+.wb-btn:hover{border-color:var(--accent);color:var(--accent)}
+.wb-btn.go{background:var(--accent);border-color:var(--accent);color:#fff}
+</style>
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">错题本</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">错题本</h1>
+    <p class="page-sub" style="color:var(--ink3);font-size:13.5px;margin:6px 0 0">
+      这里汇总你所有科目答错的题。答对一次后会自动移出，也可以手动标记掌握。</p>
+  </div>
+
+  <div class="wb-sum" id="sum"></div>
+  <div class="wb-bar" id="bar"></div>
+  <div class="wb-bar" id="chapterBar"></div>
+  <div id="list"></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('wrong');
+
+  var ANS_KEY = 'sl:ans';
+  var state = { items: [], filter: 'all', chapter: '', loading: true };
+
+  function readAns() {
+    try { return JSON.parse(localStorage.getItem(ANS_KEY) || '{}'); }
+    catch (e) { return {}; }
+  }
+  function writeAns(all) {
+    try { localStorage.setItem(ANS_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+
+  var SUBJ = {};   // slug -> 名称
+  var QTYPE = {};
+
+  /* 加载某科目题库（带缓存） */
+  var bankCache = {};
+  function loadBank(slug) {
+    if (bankCache[slug]) return bankCache[slug];
+    bankCache[slug] = fetch('assets/data/q/' + slug + '.json', { cache: 'force-cache' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) { return d || null; })
+      .catch(function () { return null; });
+    return bankCache[slug];
+  }
+
+  async function collect() {
+    const S3 = SL.store3;
+    if (!S3) return [];
+
+    // 首次使用：旧格式迁到 v3（迁移前自动备份）
+    // 每次都跑迁移（幂等）
+    S3.autoBackupOnce();
+    try { S3.migrateFromLegacy(null); } catch (e) {}
+
+    // 只读记录（brief 快照），不拉题库
+    const recs = S3.list({ type: 'wrong' });
+    const out = [];
+    recs.forEach(function (r) {
+      const b = r.brief || {};
+      out.push({
+        slug: r.bank,
+        subj: SUBJ_CACHE[r.bank] || r.bank,
+        q: {
+          id: (S3.resolveId ? S3.resolveId(r.id) : r.id),
+          stem: b.s || '(题目内容缺失)',
+          chapter: b.c || '',
+          options: (b.o || []).map(function (o) { return { key: o.k, text: o.t }; }),
+          answer: b.a || [],
+          image: b.i || '',
+          multiple: !!b.m
+        },
+        rec: { picked: [], ok: false, t: r.last || 0 },
+        times: r.nw || 0,
+        mast: r.mast
+      });
+    });
+    return out;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  /**
+   * 给缺少 brief 的老记录补快照（只拉涉及的那几章，不拉全库）。
+   * 错题本必须显示题干和选项，否则全是「(题目内容缺失)」。
+   */
+  var _filling = false;
+  async function fillMissingBriefs() {
+    if (_filling) return 0;
+    const S3 = SL.store3;
+    if (!S3) { console.warn('[wrong] store3 未加载'); return 0; }
+    const R = S3.load();
+    const missing = [];
+    for (const id in R) {
+      const r = R[id];
+      if (!r.brief && !r.orphan && ((r.n || 0) > 0 || r.mk)) missing.push(r);
+    }
+    console.log('[wrong] 需要补 brief 的记录:', missing.length);
+    if (!missing.length) return 0;
+    _filling = true;
+
+    let filled = 0, orphaned = 0;
+    const byBank = {};
+    missing.forEach(function (r) { (byBank[r.bank] = byBank[r.bank] || []).push(r); });
+
+    for (const bank of Object.keys(byBank)) {
+      let meta = null;
+      try { meta = await SL.subject(bank); } catch (e) { continue; }
+      const chapters = (meta && meta.chapters) || [];
+      if (!chapters.length) continue;
+
+      const need = {};
+      byBank[bank].forEach(function (r) { need[r.id] = r; });
+      let remaining = byBank[bank].length;
+
+      for (const ch of chapters) {
+        if (remaining <= 0) break;
+        let part = null;
+        try { part = await SL.loadChapter(bank, ch.key); } catch (e) { continue; }
+        const qs = (part && part.questions) || [];
+        qs.forEach(function (q) {
+          const r = need[q.id];
+          if (r && !r.brief) {
+            r.brief = S3.buildBrief(q, bank);
+            filled++;
+            remaining--;
+          }
+        });
+      }
+      byBank[bank].forEach(function (r) {
+        if (!r.brief) { r.orphan = 1; orphaned++; }
+      });
+    }
+
+    if (filled || orphaned) S3.save();
+    console.log('[wrong] 补 brief 完成: filled=' + filled + ' orphaned=' + orphaned);
+    _filling = false;
+    return filled;
+  }
+
+  // 科目名缓存
+  var SUBJ_CACHE = {};
+  async function loadSubjectNames() {
+    try {
+      const idx = await SL.index();
+      (idx.subjects || []).forEach(function (s) { SUBJ_CACHE[s.slug] = s.name; });
+    } catch (e) {}
+  }
+
+  function renderSum() {
+    var total = state.items.length;
+    var bySubj = {};
+    state.items.forEach(function (it) {
+      bySubj[it.subj] = (bySubj[it.subj] || 0) + 1;
+    });
+    var h = '<div class="wb-card"><b>' + total + '</b><span>待攻克错题</span></div>' +
+            '<div class="wb-card"><b>' + Object.keys(bySubj).length + '</b><span>涉及科目</span></div>';
+    var top = Object.keys(bySubj).sort(function (a, b) { return bySubj[b] - bySubj[a]; })[0];
+    if (top) h += '<div class="wb-card"><b>' + esc(top) + '</b><span>错得最多（' + bySubj[top] + ' 题）</span></div>';
+    document.getElementById('sum').innerHTML = h;
+  }
+
+  function renderBar() {
+    var bySubj = {};
+    state.items.forEach(function (it) { bySubj[it.subj] = (bySubj[it.subj] || 0) + 1; });
+    var h = '<button class="wb-chip' + (state.filter === 'all' ? ' on' : '') + '" data-f="all">全部 ' + state.items.length + '</button>';
+    Object.keys(bySubj).sort(function (a, b) { return bySubj[b] - bySubj[a]; }).forEach(function (s) {
+      h += '<button class="wb-chip' + (state.filter === s ? ' on' : '') + '" data-f="' + esc(s) + '">' +
+           esc(s) + ' ' + bySubj[s] + '</button>';
+    });
+    document.getElementById('bar').innerHTML = h;
+    document.getElementById('bar').querySelectorAll('[data-f]').forEach(function (b) {
+      b.onclick = function () { state.filter = b.dataset.f; render(); };
+    });
+  }
+
+  /** 章节筛选下拉 + 导出练习卷按钮 */
+  function renderChapterBar() {
+    var byCh = {};
+    state.items.forEach(function (it) {
+      var c = it.q.chapter || '未分类';
+      byCh[c] = (byCh[c] || 0) + 1;
+    });
+    var keys = Object.keys(byCh).sort(function (a, b) { return byCh[b] - byCh[a]; });
+    var h = '<select class="wb-sel" id="wbChapter"><option value="">全部章节（' +
+      state.items.length + '）</option>';
+    keys.forEach(function (c) {
+      h += '<option value="' + esc(c) + '"' + (state.chapter === c ? ' selected' : '') +
+           '>' + esc(c) + '（' + byCh[c] + '）</option>';
+    });
+    h += '</select>';
+    h += '<button class="wb-btn go" id="wbExport">导出练习卷（' + filtered().length + ' 题）</button>';
+    h += '<button class="wb-btn" id="wbRedo">重做这 ' + filtered().length + ' 题</button>';
+    var box = document.getElementById('chapterBar');
+    box.innerHTML = h;
+    var sel = document.getElementById('wbChapter');
+    sel.onchange = function () { state.chapter = this.value; render(); };
+    document.getElementById('wbExport').onclick = exportPaper;
+    document.getElementById('wbRedo').onclick = redoFiltered;
+  }
+
+  /** 当前筛选后的题 */
+  function filtered() {
+    return state.items.filter(function (it) {
+      if (state.filter !== 'all' && it.subj !== state.filter) return false;
+      if (state.chapter && (it.q.chapter || '未分类') !== state.chapter) return false;
+      return true;
+    });
+  }
+
+  /** 导出练习卷：把当前筛选的错题生成一个可打印/可分享的 JSON + 打印视图 */
+  function exportPaper() {
+    var list = filtered();
+    if (!list.length) { SL.toast('当前筛选没有题目'); return; }
+    var bank = list[0].slug;
+    var ids = list.map(function (it) { return it.q.id; });
+    var payload = {
+      schema: 'medstudy-paper-v1', type: 'wrong-paper', bank: bank,
+      title: '错题练习卷 · ' + (state.filter === 'all' ? '全部科目' : state.filter) +
+             (state.chapter ? ' · ' + state.chapter : ''),
+      createdAt: Date.now(), ids: ids
+    };
+    var blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = '错题练习卷_' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+    SL.toast('已导出 ' + ids.length + ' 道错题');
+  }
+
+  /** 直接重做当前筛选的错题（跳到刷题页并带上题目 id） */
+  function redoFiltered() {
+    var list = filtered();
+    if (!list.length) { SL.toast('当前筛选没有题目'); return; }
+    var slug = list[0].slug;
+    var ids = list.map(function (it) { return it.q.id; }).join(',');
+    location.href = 'quiz.html?slug=' + encodeURIComponent(slug) + '&wrongIds=' + encodeURIComponent(ids);
+  }
+
+  function renderItem(it) {
+    var q = it.q;
+    var picked = (it.rec && it.rec.picked) || [];
+    var ans = q.answer || [];
+    var h = '<div class="wb-item" data-id="' + esc(q.id) + '">';
+    var wt = (it.times || 0);
+    h += '<div><span class="wb-tag">' + esc(it.subj) + '</span>';
+    if (wt > 1) h += '<span class="wb-tag" style="background:var(--bad-soft);color:var(--bad)">错过 ' + wt + ' 次</span>';
+    if (q.chapter) h += '<span class="wb-tag">' + esc(q.chapter) + '</span>';
+    if (q.source) h += '<span class="wb-tag">' + esc(String(q.source).slice(0, 18)) + '</span>';
+    h += '</div>';
+    h += '<div class="wb-stem">' + esc(q.stem) + '</div>';
+
+    if (q.type === 'mcq' && q.options && q.options.length) {
+      q.options.forEach(function (o) {
+        var cls = '';
+        if (ans.indexOf(o.key) >= 0) cls = 'ok';
+        else if (picked.indexOf(o.key) >= 0) cls = 'bad';
+        h += '<div class="wb-opt ' + cls + '"><span class="k">' + esc(o.key) + '</span><span>' +
+             esc(o.text) + '</span></div>';
+      });
+    }
+
+    var exp = q.explain || (q.analyses && q.analyses[0]) || '';
+    if (exp) h += '<div class="wb-exp">' + esc(exp) + '</div>';
+
+    var wrongPick = picked.filter(function (k) { return ans.indexOf(k) < 0; });
+    h += '<div class="wb-act">';
+    if (wrongPick.length) {
+      h += '<span class="wb-tag" style="background:var(--bad-soft);color:var(--bad)">你选了 ' +
+           esc(wrongPick.join(' ')) + '</span>';
+    }
+    h += '<span class="wb-tag" style="background:var(--ok-soft);color:var(--ok)">正确 ' +
+         esc(ans.join(' ') || '见解析') + '</span>';
+    h += '<button class="wb-btn go" data-go="1">重做这题</button>';
+    h += '<button class="wb-btn" data-master="1">标记已掌握</button>';
+    h += '</div></div>';
+    return h;
+  }
+
+  function render() {
+    renderSum();
+    renderBar();
+    renderChapterBar();
+    var list = state.items.filter(function (it) {
+      return state.filter === 'all' || it.subj === state.filter;
+    });
+    if (!state.items.length) {
+      document.getElementById('list').innerHTML =
+        '<div class="empty"><div class="empty-ico">✓</div>' +
+        '<p class="empty-t">还没有错题</p>' +
+        '<p class="empty-s">去刷题吧，答错的题会自动收进这里</p></div>';
+      return;
+    }
+    var h = list.map(renderItem).join('');
+    document.getElementById('list').innerHTML = h;
+
+    document.querySelectorAll('[data-go]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('.wb-item').dataset.id;
+        var it = state.items.filter(function (x) { return x.q.id === id; })[0];
+        if (!it) return;
+        location.href = 'quiz.html?slug=' + encodeURIComponent(it.slug) +
+          '&focus=' + encodeURIComponent(id);
+      };
+    });
+    document.querySelectorAll('[data-master]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('.wb-item').dataset.id;
+        var it = state.items.filter(function (x) { return x.q.id === id; })[0];
+        if (!it) return;
+        var all = readAns();
+        if (all[it.slug] && all[it.slug][id]) {
+          all[it.slug][id].ok = true;      // 视为已掌握，移出错题本
+          writeAns(all);
+        }
+        state.items = state.items.filter(function (x) { return x.q.id !== id; });
+        render();
+      };
+    });
+  }
+
+  async function boot() {
+    const S3 = SL.store3;
+    // ① 先确保迁移已执行（否则 load() 拿不到数据）
+    if (S3) {
+      S3.autoBackupOnce();
+      try { S3.migrateFromLegacy(null); } catch (e) { console.warn(e); }
+    }
+    // ② 科目名
+    await loadSubjectNames();
+    // ③ 老记录补 brief（必须在迁移之后）
+    await fillMissingBriefs();
+    // ④ 收集并渲染
+    state.items = await collect();
+    state.loading = false;
+    render();
+  }
+  window.__fillMissingBriefs = fillMissingBriefs;   // 调试入口
+  window.__collect = collect;
+  boot();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

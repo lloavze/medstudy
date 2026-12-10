@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数据救援 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<style>
+.rs-sec { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
+          padding: 18px 20px; margin-bottom: 16px; }
+.rs-sec h2 { font-size: 15px; margin: 0 0 10px; }
+.rs-sec p { font-size: 13px; color: var(--ink-3); line-height: 1.7; margin: 0 0 12px; }
+.rs-stat { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.rs-chip { background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 8px;
+           padding: 6px 12px; font-size: 12.5px; color: var(--ink-2); }
+.rs-chip b { color: var(--brand); font-size: 15px; margin-right: 3px; }
+.rs-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 16px;
+          border: 1px solid var(--line); border-radius: 8px; background: #fff;
+          color: var(--ink-2); font-size: 13px; cursor: pointer; font-family: inherit; }
+.rs-btn:hover { border-color: var(--brand-3); color: var(--brand); }
+.rs-btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+.rs-btn.danger { border-color: #e8b4b0; color: var(--bad); }
+.rs-btn.danger:hover { background: var(--bad-soft); }
+.rs-btn:disabled { opacity: .45; cursor: not-allowed; }
+.rs-log { background: #0f1720; color: #c8d6e0; font-family: ui-monospace, Consolas, monospace;
+          font-size: 12px; line-height: 1.7; padding: 14px 16px; border-radius: 10px;
+          max-height: 340px; overflow: auto; white-space: pre-wrap; margin-top: 12px; }
+.rs-log:empty { display: none; }
+.rs-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.rs-warn { background: #fdf6e8; border: 1px solid #e8d5a8; color: #7a5a18;
+           padding: 12px 16px; border-radius: 10px; font-size: 13px; line-height: 1.7; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">数据救援</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">数据救援</h1>
+    <p class="page-sub">查看、备份、修复本机保存的作答记录。所有操作都在你的浏览器里完成，不上传任何数据。</p>
+  </div>
+
+  <div class="rs-warn">
+    <b>先备份再操作。</b>下面每个按钮都是独立的，可以先「立即备份」把当前数据存一份快照，
+    万一改错了还能「恢复备份」回来。
+  </div>
+
+  <section class="rs-sec">
+    <h2>当前数据</h2>
+    <div class="rs-stat" id="stat"></div>
+    <p id="statNote" class="small muted"></p>
+  </section>
+
+  <section class="rs-sec">
+    <h2>① 备份 / 恢复</h2>
+    <p>备份会完整保存当前所有作答记录、收藏、已熟悉标记，覆盖上一份备份。</p>
+    <div class="rs-row">
+      <button class="rs-btn primary" id="btnBackup">立即备份</button>
+      <button class="rs-btn" id="btnRestore">恢复最近备份</button>
+      <button class="rs-btn" id="btnExport">导出为文件</button>
+    </div>
+    <div class="rs-log" id="log1"></div>
+
+    <h3 style="font-size:13px;margin:20px 0 8px;color:var(--ink-3)">历史备份（最近 5 份，不会被覆盖）</h3>
+    <div id="histList" class="rs-log" style="max-height:220px"></div>
+  </section>
+
+  <section class="rs-sec">
+    <h2>② 查看原始记录</h2>
+    <p>列出每条记录的题目 id 和作答次数，方便判断哪些能对上题库、哪些是孤儿。</p>
+    <div class="rs-row">
+      <button class="rs-btn" id="btnInspect">分析记录</button>
+    </div>
+    <div class="rs-log" id="log2"></div>
+  </section>
+
+  <section class="rs-sec">
+    <h2>③ 救援孤儿记录（按题干匹配）</h2>
+    <p>
+      对不上题库的记录，尝试用<b>题干文本</b>去题库里找同一道题。
+      只有当<b>题干唯一命中一题</b>时才会改；同一题干对应多题的（比如图片题）一律不动，
+      避免把多道题合并成一条。改之前会自动备份。
+    </p>
+    <div class="rs-row">
+      <button class="rs-btn primary" id="btnRescue">尝试救援</button>
+      <button class="rs-btn" id="btnRescueDry">先看看能救回几条</button>
+    </div>
+    <div class="rs-log" id="log3"></div>
+  </section>
+
+  <section class="rs-sec">
+    <h2>④ 清理无法救援的记录</h2>
+    <p>确认救援结果后，可以把实在对不上的记录清掉。清之前会自动备份。</p>
+    <div class="rs-row">
+      <button class="rs-btn danger" id="btnDrop">清理孤儿记录</button>
+    </div>
+    <div class="rs-log" id="log4"></div>
+  </section>
+</main>
+
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/shell.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('settings');
+  const $ = function (id) { return document.getElementById(id); };
+  const K = SL.store.K;
+
+  function log(el, msg) {
+    const box = $(el);
+    box.textContent += msg + '\n';
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function normStem(s) {
+    return String(s || '')
+      .replace(/[\s\u3000]/g, '')
+      .replace(/[，。、；：？！“”‘’（）【】《》·…—－\-_,.;:?!"'()\[\]<>]/g, '')
+      .toLowerCase();
+  }
+
+  /* ---- 统计当前数据 ---- */
+  function refreshStat() {
+    const ans = SL.store.get(K.ans, {}) || {};
+    const mark = SL.store.get(K.mark, {}) || {};
+    const known = SL.store.get(K.known, {}) || {};
+    let ansN = 0, markN = 0, knownN = 0;
+    const banks = {};
+    for (const b in ans) {
+      const n = Object.keys(ans[b] || {}).length;
+      ansN += n;
+      if (n) banks[b] = n;
+    }
+    for (const b in mark) markN += (mark[b] || []).length;
+    for (const b in known) knownN += (known[b] || []).length;
+
+    $('stat').innerHTML =
+      '<span class="rs-chip"><b>' + ansN + '</b>条作答记录</span>' +
+      '<span class="rs-chip"><b>' + markN + '</b>条收藏</span>' +
+      '<span class="rs-chip"><b>' + knownN + '</b>条已熟悉</span>';
+
+    const snap = SL.store.get('sl:backup-v1', null);
+    $('statNote').textContent = snap
+      ? '上次备份：' + new Date(snap.at).toLocaleString('zh-CN')
+      : '还没有备份过';
+  }
+
+  /* ---- ① 备份 ---- */
+  $('btnBackup').addEventListener('click', function () {
+    const r = SL.backupData();
+    log('log1', r.ok ? '✅ 已备份 ' + r.answers + ' 条作答记录' : '❌ 备份失败');
+    refreshStat();
+  });
+
+  $('btnRestore').addEventListener('click', function () {
+    const snap = SL.store.get('sl:backup-v1', null);
+    if (!snap) { log('log1', '❌ 没有备份可恢复'); return; }
+    if (!confirm('恢复 ' + new Date(snap.at).toLocaleString('zh-CN') + ' 的备份？当前数据会被覆盖。')) return;
+    const ok = SL.restoreBackup();
+    log('log1', ok ? '✅ 已恢复备份，请刷新页面' : '❌ 恢复失败');
+    refreshStat();
+  });
+
+  $('btnExport').addEventListener('click', function () {
+    const data = {
+      exportedAt: new Date().toISOString(),
+      ans: SL.store.get(K.ans, {}),
+      mark: SL.store.get(K.mark, {}),
+      known: SL.store.get(K.known, {})
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'medstudy-记录备份-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    log('log1', '✅ 已导出文件');
+  });
+
+  /* ---- ② 分析 ---- */
+  $('btnInspect').addEventListener('click', async function () {
+    const box = $('log2');
+    box.textContent = '';
+    const ans = SL.store.get(K.ans, {}) || {};
+    const banks = Object.keys(ans);
+    if (!banks.length) { log('log2', '（没有作答记录）'); return; }
+
+    for (const b of banks) {
+      const rec = ans[b] || {};
+      const ids = Object.keys(rec);
+      if (!ids.length) continue;
+      let qs = [];
+      try { qs = await SL.subjectQuestions(b); } catch (e) {}
+      const have = new Set(qs.map(function (q) { return q.id; }));
+      const ok = ids.filter(function (id) { return have.has(id); });
+      const lost = ids.filter(function (id) { return !have.has(id); });
+      log('log2', '【' + b + '】题库 ' + qs.length + ' 题');
+      log('log2', '  能对上：' + ok.length + ' 条');
+      log('log2', '  对不上：' + lost.length + ' 条');
+      if (lost.length) {
+        log('log2', '  孤儿 id 样例：' + lost.slice(0, 8).join(', '));
+      }
+    }
+  });
+
+  /* ---- ③ 救援（按题干唯一匹配）---- */
+  async function rescue(dryRun) {
+    const box = $('log3');
+    box.textContent = '';
+    const ans = SL.store.get(K.ans, {}) || {};
+    const mark = SL.store.get(K.mark, {}) || {};
+
+    // 建全站题干索引：归一化题干 → [新 id]
+    log('log3', '正在建立题库索引…');
+    const manifest = await SL.loadShardManifest();
+    const slugs = manifest ? Object.keys(manifest) : [];
+    const byStem = {};
+    let totalQ = 0;
+    for (const s of slugs) {
+      let qs = [];
+      try { qs = await SL.subjectQuestions(s); } catch (e) { continue; }
+      totalQ += qs.length;
+      qs.forEach(function (q) {
+        const k = normStem(q.stem);
+        if (!k) return;
+        if (!byStem[k]) byStem[k] = [];
+        byStem[k].push({ id: q.id, bank: s });
+      });
+    }
+    log('log3', '题库 ' + totalQ + ' 题，题干索引 ' + Object.keys(byStem).length + ' 条');
+    log('log3', '唯一题干的占 ' + Object.keys(byStem).filter(function (k) { return byStem[k].length === 1; }).length + ' 条');
+    log('log3', '');
+
+    // 收集所有孤儿 id（要能找到它的题干）
+    const orphanStem = {};   // 孤儿 id → 题干
+    for (const b of Object.keys(ans)) {
+      const rec = ans[b] || {};
+      let qs = [];
+      try { qs = await SL.subjectQuestions(b); } catch (e) { continue; }
+      const have = new Set(qs.map(function (q) { return q.id; }));
+      const lost = Object.keys(rec).filter(function (id) { return !have.has(id); });
+      if (!lost.length) continue;
+      // 尝试从历史题库文件里找这些 id 的题干
+      for (const f of ['patho.json', 'bank.json']) {
+        try {
+          const d = await SL.loadJSON('assets/data/' + f);
+          (d.questions || []).forEach(function (q) {
+            if (q.id && lost.indexOf(q.id) >= 0 && q.stem) orphanStem[q.id] = q.stem;
+          });
+        } catch (e) {}
+      }
+    }
+
+    const orphanIds = Object.keys(orphanStem);
+    log('log3', '找到 ' + orphanIds.length + ' 条孤儿记录能查到题干');
+    if (!orphanIds.length) {
+      log('log3', '（没有可救援的记录）');
+      return;
+    }
+
+    // 逐条匹配，只接受"唯一命中"
+    const remap = {};        // 旧 id → 新 id
+    let unique = 0, ambiguous = 0, none = 0;
+    orphanIds.forEach(function (id) {
+      const k = normStem(orphanStem[id]);
+      const hits = byStem[k] || [];
+      if (hits.length === 1) { remap[id] = hits[0].id; unique++; }
+      else if (hits.length > 1) { ambiguous++; }
+      else { none++; }
+    });
+    log('log3', '  唯一命中（可安全迁移）：' + unique);
+    log('log3', '  多题同题干（跳过，避免合并）：' + ambiguous);
+    log('log3', '  找不到：' + none);
+    log('log3', '');
+
+    if (dryRun) {
+      log('log3', '预览模式，没有修改任何数据。');
+      const samples = Object.keys(remap).slice(0, 10);
+      if (samples.length) {
+        log('log3', '可迁移样例：');
+        samples.forEach(function (id) { log('log3', '  ' + id + ' → ' + remap[id]); });
+      }
+      return;
+    }
+
+    if (!unique) { log('log3', '没有可安全迁移的记录'); return; }
+    if (!confirm('将迁移 ' + unique + ' 条记录到新题号（会先自动备份）。继续？')) return;
+
+    SL.backupData();
+    log('log3', '✅ 已自动备份');
+
+    // 执行迁移：只改 id，不合并（同 id 冲突时追加历史，不丢记录）
+    // 先建 id → 科目 索引（避免在循环里反复 await）
+    const idToBank = {};
+    for (const s of slugs) {
+      let qs = [];
+      try { qs = await SL.subjectQuestions(s); } catch (e) { continue; }
+      qs.forEach(function (q) { idToBank[q.id] = s; });
+    }
+    log('log3', 'id→科目索引：' + Object.keys(idToBank).length + ' 条');
+
+    let moved = 0;
+    const nextAns = {};
+    for (const b of Object.keys(ans)) {
+      const rec = ans[b] || {};
+      for (const id of Object.keys(rec)) {
+        const nid = remap[id] || id;
+        const nb = idToBank[nid] || b;
+        if (nid !== id) moved++;
+        if (!nextAns[nb]) nextAns[nb] = {};
+        if (nextAns[nb][nid]) {
+          // 冲突：保留双方历史，不覆盖
+          nextAns[nb][nid] = nextAns[nb][nid].concat(rec[id]);
+        } else {
+          nextAns[nb][nid] = rec[id];
+        }
+      }
+    }
+    SL.store.set(K.ans, nextAns);
+
+    // 收藏同样处理
+    const nextMark = {};
+    for (const b of Object.keys(mark)) {
+      (mark[b] || []).forEach(function (id) {
+        const nid = remap[id] || id;
+        const nb = idToBank[nid] || b;
+        if (!nextMark[nb]) nextMark[nb] = [];
+        if (nextMark[nb].indexOf(nid) < 0) nextMark[nb].push(nid);
+      });
+    }
+    SL.store.set(K.mark, nextMark);
+
+    log('log3', '✅ 已迁移 ' + moved + ' 条记录');
+    log('log3', '请刷新页面查看效果。如需回退，点「恢复备份」。');
+    refreshStat();
+  }
+
+  $('btnRescueDry').addEventListener('click', function () { rescue(true); });
+  $('btnRescue').addEventListener('click', function () { rescue(false); });
+
+  /* ---- ④ 清理孤儿 ---- */
+  $('btnDrop').addEventListener('click', async function () {
+    const box = $('log4');
+    box.textContent = '';
+    const ans = SL.store.get(K.ans, {}) || {};
+    let totalLost = 0;
+    const nextAns = {};
+    for (const b of Object.keys(ans)) {
+      const rec = ans[b] || {};
+      let qs = [];
+      try { qs = await SL.subjectQuestions(b); } catch (e) { continue; }
+      const have = new Set(qs.map(function (q) { return q.id; }));
+      nextAns[b] = {};
+      for (const id of Object.keys(rec)) {
+        if (have.has(id)) nextAns[b][id] = rec[id];
+        else totalLost++;
+      }
+    }
+    log('log4', '将清理 ' + totalLost + ' 条孤儿记录');
+    if (!totalLost) { log('log4', '没有需要清理的'); return; }
+    if (!confirm('清理 ' + totalLost + ' 条对不上题库的记录？（会先自动备份）')) return;
+    SL.backupData();
+    SL.store.set(K.ans, nextAns);
+    log('log4', '✅ 已清理并备份。如需回退，点「恢复备份」。');
+    refreshStat();
+  });
+
+  /* ---- 历史备份 ---- */
+  function renderHistory() {
+    const box = $('histList');
+    if (!box) return;
+    if (!SL.store3 || !SL.store3.backupHistory) { box.textContent = '（存储模块不支持历史备份）'; return; }
+    const h = SL.store3.backupHistory();
+    if (!h.length) { box.textContent = '（还没有历史备份。点「立即备份」创建第一份）'; return; }
+    box.innerHTML = h.map(function (x, i) {
+      const d = new Date(x.at).toLocaleString('zh-CN');
+      return '<div style="display:flex;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid #22303c">' +
+        '<span style="color:#8fa4b3">' + d + '</span>' +
+        '<span style="color:#5f7484">' + (x.tag || '') + '</span>' +
+        '<span>记录 ' + x.rec + ' · 作答 ' + x.ans + ' · 收藏 ' + x.mark + '</span>' +
+        '<button class="rs-btn" data-hist="' + i + '" style="margin-left:auto;padding:2px 10px;font-size:11px">恢复这份</button>' +
+        '</div>';
+    }).join('');
+    box.querySelectorAll('[data-hist]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        const i = +b.dataset.hist;
+        const x = h[i];
+        if (!confirm('恢复 ' + new Date(x.at).toLocaleString('zh-CN') + ' 的备份？\n（记录 ' + x.rec + ' 条 / 作答 ' + x.ans + ' 条 / 收藏 ' + x.mark + ' 条）\n当前数据会被覆盖。')) return;
+        const ok = SL.store3.restoreHistory(i);
+        if (ok) { log('log1', '✅ 已恢复历史备份，请刷新页面'); refreshStat(); }
+        else log('log1', '❌ 恢复失败');
+      });
+    });
+  }
+
+  refreshStat();
+  renderHistory();
+})();
+</script>
+</body>
+</html>

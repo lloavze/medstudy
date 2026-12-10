@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>设置 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">设置</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">设置</h1>
+    <p class="page-sub">管理学习偏好、备份与重置。所有数据只保存在这台设备的浏览器里。</p>
+  </div>
+
+  <div id="settingsBox"><div class="skel" style="height:220px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('settings');
+  const $ = function (id) { return document.getElementById(id); };
+  const K = SL.store.K;
+
+  function render() {
+    const s = SL.settings();
+    const g = SL.store.global();
+    const streak = SL.streak();
+    const exams = (function () {
+      try { return JSON.parse(localStorage.getItem(K.examLog) || '[]'); } catch (e) { return []; }
+    })();
+    const marks = SL.store.allOf(K.mark).length;
+    const knowns = SL.store.allOf(K.known).length;
+
+    $('settingsBox').innerHTML =
+      /* ---- 学习偏好 ---- */
+      '<section class="set-panel">' +
+        '<h2 class="card-title">学习偏好</h2>' +
+        row('练习顺序',
+          '<select id="setOrder">' +
+            '<option value="shuffled"' + (s.order === 'shuffled' ? ' selected' : '') + '>乱序练习</option>' +
+            '<option value="ordered"' + (s.order === 'ordered' ? ' selected' : '') + '>顺序练习</option>' +
+          '</select>',
+          '默认按什么顺序出题。乱序能避免背答案位置。') +
+        row('紧凑模式',
+          '<input type="checkbox" id="setCompact"' + (s.compact ? ' checked' : '') + '>',
+          '答题页收紧留白，一屏多显示一些内容。') +
+        row('键盘提示',
+          '<input type="checkbox" id="setHint"' + (s.showKeyboardHint ? ' checked' : '') + '>',
+          '答题页顶部显示「按 1-5 或 A-E 选择」这类操作提示。') +
+        row('答对后移出错题本',
+          '<input type="checkbox" id="setAutoWrong"' + (s.autoRemoveWrong ? ' checked' : '') + '>',
+          '同一题答对后不再出现在错题本里（错题本按「最近一次答错」判定）。') +
+        row('已熟悉的题在模考中仍可能出现',
+          '<input type="checkbox" id="setKeepMock"' + (s.keepMasteredInMock ? ' checked' : '') + '>',
+          '关闭后，标为「已熟悉」的题不参与随机抽题。') +
+      '</section>' +
+
+      /* ---- 学习概况 ---- */
+      '<section class="set-panel">' +
+        '<h2 class="card-title">学习概况</h2>' +
+        '<div class="set-metrics">' +
+          metric('已作答', g.done) + metric('正确率', g.done ? g.acc + '%' : '—') +
+          metric('收藏', marks) + metric('已熟悉', knowns) +
+          metric('连续学习', streak.count ? streak.count + ' 天' : '—') +
+          metric('模拟考试', exams.length ? exams.length + ' 场' : '—') +
+        '</div>' +
+      '</section>' +
+
+      /* ---- 数据 ---- */
+      '<section class="set-panel">' +
+        '<h2 class="card-title">学习数据</h2>' +
+        '<p class="small muted" style="margin:0 0 14px">备份包含作答历史、收藏、已熟悉、考试记录。恢复时按题号合并，不会覆盖更新的记录。</p>' +
+        '<div class="set-actions">' +
+          '<button class="btn primary" id="btnExport">📤 备份学习记录</button>' +
+          '<button class="btn" id="btnImport">📥 恢复学习记录</button>' +
+          '<button class="btn" id="btnImportQs">📦 导入题包（JSON）</button>' +
+        '</div>' +
+        '<input type="file" id="fileImport" accept="application/json,.json" hidden>' +
+        '<input type="file" id="fileImportQs" accept="application/json,.json" hidden>' +
+      '</section>' +
+
+      /* ---- 重置 ---- */
+      '<section class="set-panel set-danger">' +
+        '<h2 class="card-title">重置</h2>' +
+        '<p class="small muted" style="margin:0 0 14px">清空前会自动把当前数据下载一份备份到本地。</p>' +
+        '<div class="set-actions">' +
+          '<button class="btn" id="btnClearWrong">清空错题本</button>' +
+          '<button class="btn" id="btnClearAns">清空全部作答记录</button>' +
+          '<button class="btn" id="btnResetAll">恢复出厂（清空一切）</button>' +
+        '</div>' +
+      '</section>' +
+
+      /* ---- 缓存 ---- */
+      '<section class="set-panel">' +
+        '<h2 class="card-title">缓存与更新</h2>' +
+        '<p class="small muted" style="margin:0 0 14px">如果页面显示异常（白屏、样式错乱、看不到新功能），' +
+        '点下面的按钮清掉本地缓存重新加载即可，不会影响你的学习记录。</p>' +
+        '<div class="set-actions">' +
+          '<button class="btn" id="btnClearCache">清除缓存并重新加载</button>' +
+          '<button class="btn" id="btnCheckUpdate">检查更新</button>' +
+          '<a class="btn" href="rescue.html">数据救援（备份/修复记录）</a>' +
+        '</div>' +
+        '<p class="small muted" id="updateTip" style="margin:10px 0 0"></p>' +
+      '</section>' +
+
+      '<p class="small muted" style="margin-top:22px">医学学习站 · 数据存于本机浏览器，不上传。</p>';
+
+    bind();
+  }
+
+  function metric(k, v) {
+    return '<div class="set-metric"><div class="set-metric-v">' + SL.esc(String(v)) + '</div>' +
+           '<div class="set-metric-k">' + SL.esc(k) + '</div></div>';
+  }
+  function row(label, ctrl, desc) {
+    return '<div class="set-row">' +
+      '<div class="set-row-l"><div class="set-row-t">' + SL.esc(label) + '</div>' +
+      (desc ? '<div class="set-row-d">' + SL.esc(desc) + '</div>' : '') + '</div>' +
+      '<div class="set-row-c">' + ctrl + '</div></div>';
+  }
+
+  function bind() {
+    $('setOrder').addEventListener('change', function () { SL.settings({ order: this.value }); });
+    $('setCompact').addEventListener('change', function () { SL.settings({ compact: this.checked }); });
+    $('setHint').addEventListener('change', function () { SL.settings({ showKeyboardHint: this.checked }); });
+    $('setAutoWrong').addEventListener('change', function () { SL.settings({ autoRemoveWrong: this.checked }); });
+    $('setKeepMock').addEventListener('change', function () { SL.settings({ keepMasteredInMock: this.checked }); });
+
+    $('btnExport').addEventListener('click', exportRecords);
+    $('btnImport').addEventListener('click', function () { $('fileImport').click(); });
+    $('fileImport').addEventListener('change', function (e) {
+      const f = e.target.files[0];
+      if (f) importRecords(f);
+      e.target.value = '';
+    });
+    $('btnImportQs').addEventListener('click', function () { $('fileImportQs').click(); });
+    $('fileImportQs').addEventListener('change', function (e) {
+      const f = e.target.files[0];
+      if (f) importQuestions(f);
+      e.target.value = '';
+    });
+
+    $('btnClearWrong').addEventListener('click', function () { doReset('wrong'); });
+    $('btnClearAns').addEventListener('click', function () { doReset('ans'); });
+    $('btnResetAll').addEventListener('click', function () { doReset('all'); });
+
+    $('btnClearCache').addEventListener('click', function () {
+      if (window.resetCache) window.resetCache();
+      else location.reload(true);
+    });
+    $('btnCheckUpdate').addEventListener('click', function () {
+      const tip = $('updateTip');
+      if (!('serviceWorker' in navigator)) { tip.textContent = '当前环境不支持离线缓存，无需更新。'; return; }
+      tip.textContent = '正在检查…';
+      navigator.serviceWorker.getRegistration().then(function (reg) {
+        if (!reg) { tip.textContent = '没有注册离线缓存（正常联网使用即可）。'; return; }
+        reg.update().then(function () {
+          tip.textContent = '已检查更新。若页面仍异常，请点「清除缓存并重新加载」。';
+        }).catch(function () { tip.textContent = '检查失败：' + e.message; });
+      }).catch(function () { tip.textContent = '检查失败。'; });
+    });
+  }
+
+  /* ---------------- 备份 / 恢复 ---------------- */
+
+  function exportRecords() {
+    const data = {
+      schema: 'medstudy-records-v2',
+      exportedAt: Date.now(),
+      ans: SL.store.get(K.ans, {}),
+      mark: SL.store.get(K.mark, {}),
+      known: SL.store.get(K.known, {}),
+      examLog: SL.store.get(K.examLog, []),
+      streak: SL.store.get(K.streak, {}),
+      settings: SL.settings()
+    };
+    download(JSON.stringify(data, null, 1), '医学学习站_学习记录_' + todayStr() + '.json');
+    SL.toast('已导出学习记录');
+  }
+  function todayStr() {
+    const d = new Date();
+    return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+  }
+  function download(text, filename) {
+    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  function importRecords(file) {
+    const fr = new FileReader();
+    fr.onload = function () {
+      let data;
+      try { data = JSON.parse(fr.result); }
+      catch (e) { SL.toast('文件不是合法的 JSON'); return; }
+      if (!data || data.schema !== 'medstudy-records-v2') {
+        SL.toast('不是本站的备份文件');
+        return;
+      }
+      const before = SL.store.get(K.ans, {});
+      const merged = mergeAns(before, data.ans || {});
+      SL.store.set(K.ans, merged);
+      SL.store.set(K.mark, mergeIdList(before.mark, data.mark || {}));
+      SL.store.set(K.known, mergeIdList(before.known, data.known || {}));
+      const log = (data.examLog || []).concat(SL.store.get(K.examLog, []));
+      SL.store.set(K.examLog, dedupeExams(log));
+      SL.toast('已恢复学习记录');
+      render();
+    };
+    fr.readAsText(file);
+  }
+
+  /** 合并作答历史：同题按时间戳去重，保留全部 */
+  function mergeAns(a, b) {
+    const out = {};
+    const keys = Object.keys(a).concat(Object.keys(b));
+    const seen = {};
+    keys.forEach(function (bank) {
+      out[bank] = out[bank] || {};
+      const ids = Object.keys(a[bank] || {}).concat(Object.keys(b[bank] || {}));
+      ids.forEach(function (id) {
+        const list = []
+          .concat(a[bank] && a[bank][id] ? (Array.isArray(a[bank][id]) ? a[bank][id] : [a[bank][id]]) : [])
+          .concat(b[bank] && b[bank][id] ? (Array.isArray(b[bank][id]) ? b[bank][id] : [b[bank][id]]) : []);
+        const uniq = [];
+        list.forEach(function (r) {
+          if (!r || typeof r !== 'object') return;
+          const k = (r.t || 0) + '|' + (r.picked || []).join('');
+          if (seen[bank + id + k]) return;
+          seen[bank + id + k] = 1;
+          uniq.push(r);
+        });
+        uniq.sort(function (x, y) { return (x.t || 0) - (y.t || 0); });
+        out[bank][id] = uniq;
+      });
+    });
+    return out;
+  }
+  function mergeIdList(a, b) {
+    const out = {};
+    const banks = Object.keys(a).concat(Object.keys(b));
+    banks.forEach(function (k) {
+      out[k] = Array.from(new Set((a[k] || []).concat(b[k] || [])));
+    });
+    return out;
+  }
+  function dedupeExams(list) {
+    const seen = {};
+    return list.filter(function (e) {
+      if (!e || !e.id) return false;
+      if (seen[e.id]) return false;
+      seen[e.id] = 1;
+      return true;
+    });
+  }
+
+  /* ---------------- 导入题包 ---------------- */
+
+  function importQuestions(file) {
+    const fr = new FileReader();
+    fr.onload = function () {
+      let data;
+      try { data = JSON.parse(fr.result); }
+      catch (e) { SL.toast('文件不是合法的 JSON'); return; }
+      const qs = Array.isArray(data) ? data : (data.questions || []);
+      if (!qs.length) { SL.toast('没找到题目'); return; }
+      const bad = qs.filter(function (q) {
+        return !q || !q.id || !q.stem || !Array.isArray(q.options) || q.options.length < 2;
+      }).length;
+      if (bad) { SL.toast('有 ' + bad + ' 道题格式不符，未导入'); return; }
+      const bank = (Array.isArray(data) ? '' : (data.bank || data.slug || 'imported'));
+      const key = bank || 'imported';
+      const store = SL.store.get(K.imported || 'sl:imported', {});
+      store[key] = qs;
+      SL.store.set(K.imported || 'sl:imported', store);
+      SL.toast('已导入 ' + qs.length + ' 道题到「' + key + '」');
+    };
+    fr.readAsText(file);
+  }
+
+  /* ---------------- 重置 ---------------- */
+
+  function doReset(scope) {
+    const msgs = {
+      wrong: '清空错题本？作答记录、收藏和考试记录会保留。',
+      ans: '清空全部作答记录？学习进度会归零，收藏和题库保留。',
+      all: '恢复出厂？所有学习数据（作答、收藏、错题、考试记录、设置）都会被清空。'
+    };
+    if (!window.confirm(msgs[scope])) return;
+    // 先备份
+    exportRecords();
+    if (scope === 'wrong') {
+      const ans = SL.store.get(K.ans, {});
+      for (const bank in ans) {
+        for (const id in ans[bank]) {
+          const list = Array.isArray(ans[bank][id]) ? ans[bank][id] : [ans[bank][id]];
+          const last = list[list.length - 1];
+          if (last && last.ok === true) delete ans[bank][id];
+        }
+      }
+      SL.store.set(K.ans, ans);
+      SL.toast('错题本已清空');
+    } else if (scope === 'ans') {
+      SL.store.set(K.ans, {});
+      SL.store.set(K.examLog, []);
+      SL.toast('作答记录已清空');
+    } else {
+      SL.store.reset();
+      SL.settings({});
+      SL.toast('已恢复出厂设置');
+    }
+    render();
+  }
+
+  render();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

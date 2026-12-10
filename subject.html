@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>科目 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page page-flush">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span>
+    <a href="bank.html">题库</a><span class="sep">/</span><span class="cur" id="crumbName">…</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title" id="title">…</h1>
+    <p class="page-sub" id="sub"></p>
+    <div class="stat-row" id="stats"></div>
+  </div>
+
+  <div class="toolbar">
+    <span class="tb-label">状态</span>
+    <div class="seg" id="segState">
+      <button class="on" data-s="">全部</button>
+      <button data-s="todo">未做</button>
+      <button data-s="right">做对</button>
+      <button data-s="wrong">错题</button>
+      <button data-s="mark">收藏</button>
+      <button data-s="known">已熟悉</button>
+    </div>
+    <span class="tb-spacer"></span>
+    <button class="btn" id="btnWrong">只练错题</button>
+    <button class="btn primary" id="btnAll">刷全部 →</button>
+  </div>
+
+  <div id="pathoPanel"></div>
+
+  <div id="chapters"><div class="skel" style="height:60px;margin-bottom:9px"></div>
+    <div class="skel" style="height:60px;margin-bottom:9px"></div>
+    <div class="skel" style="height:60px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('bank');
+  const slug = SL.qs('slug', 'internal');
+  const STATE = SL.qs('state', '');
+  let DATA = null, META = null;
+
+  function chapterRow(c, i) {
+    return '<div class="chap" data-ch="' + SL.esc(c.name) + '">' +
+      '<div class="chap-no">' +
+      String(i + 1).padStart(2, '0') + '</div>' +
+      '<div class="chap-body"><p class="chap-name">' + SL.esc(c.name) + '</p>' +
+      '<p class="chap-meta"><span>' + c.n + ' 题</span></p></div>' +
+      '<div class="chap-right"><div class="chap-cnt">' + c.n + ' <em>题</em></div></div>' +
+      '<span class="chap-arrow">›</span></div>';
+  }
+
+  function render() {
+    const box = document.getElementById('chapters');
+    let chs = META.chapters.slice();
+    if (STATE === 'todo' || STATE === 'right' || STATE === 'wrong' || STATE === 'mark' || STATE === 'known') {
+      // 按状态过滤题目后重新统计章节（分片模式才需要拉题目）
+      const ans = SL.store.ansOf(slug);
+      const cnt = {};
+      const qs = DATA.questions || [];
+      qs.forEach(function (q) {
+        const a = ans[q.id];
+        let keep = false;
+        if (STATE === 'todo') keep = !(a && a.picked);
+        else if (STATE === 'right') keep = !!(a && a.ok);
+        else if (STATE === 'wrong') keep = !!(a && !a.ok);
+        else if (STATE === 'mark') keep = SL.store.has(SL.store.K.mark, slug, q.id);
+        else if (STATE === 'known') keep = SL.store.has(SL.store.K.known, slug, q.id);
+        if (keep) cnt[q.chapter || '未分类'] = (cnt[q.chapter || '未分类'] || 0) + 1;
+      });
+      chs = Object.keys(cnt).map(function (k) { return { name: k, n: cnt[k] }; });
+      chs.sort(function (a, b) { return b.n - a.n; });
+    }
+
+    if (!chs.length) {
+      box.innerHTML = SL.empty('这个状态下没有题目', '换个状态筛选，或者先去刷题', '✓');
+      return;
+    }
+    box.innerHTML = '<div class="chap-list">' + chs.map(chapterRow).join('') + '</div>';
+  }
+
+  /* ---------------- 病理识图面板（病理学专属） ----------------
+     识图题已并入病理学题库，这里按图片形态分出三个入口：
+     单图辨认 / 大体↔镜下配对 / 四图选一 —— 三者的答题 UI 完全不同。 */
+  async function renderPathoPanel() {
+    const box = document.getElementById('pathoPanel');
+    if (!box) return;
+    box.innerHTML = '<div class="skel" style="height:170px"></div>';
+    const qs = await SL.subjectQuestions('patho');
+
+    const cnt = { single: 0, pair: 0, four: 0, gross: 0, micro: 0, text: 0 };
+    qs.forEach(function (q) {
+      const m = SL.picMode(q);
+      if (m === 'four') cnt.four++;
+      else if (m === 'pair') cnt.pair++;
+      else if (m === 'single') {
+        cnt.single++;
+        if (q.imageKind === '大体') cnt.gross++;
+        else if (q.imageKind === '镜下') cnt.micro++;
+      } else cnt.text++;
+    });
+    const withImg = cnt.single + cnt.pair + cnt.four;
+
+    function go(params) {
+      const p = new URLSearchParams();
+      p.set('slug', 'patho');
+      Object.keys(params).forEach(function (k) { p.set(k, params[k]); });
+      location.href = 'quiz.html?' + p.toString();
+    }
+
+    const cards = [
+      { t: '单图辨认', n: cnt.single, d: '观察大体或镜下图，选择诊断。', p: { kind: 'gross', ch: '' } },
+      { t: '大体↔镜下配对', n: cnt.pair, d: '看大体标本，选出对应的镜下切片。', p: { kind: 'pair' } },
+      { t: '四图选一', n: cnt.four, d: '从四张候选图像中辨认指定病变。', p: { kind: 'four' } }
+    ];
+
+    box.innerHTML =
+      '<div class="patho-panel">' +
+        '<div class="patho-panel-head">' +
+          '<div>' +
+            '<h2 class="card-title">病理识图</h2>' +
+            '<p class="small muted">' + withImg + ' 道带图题 · 大体 ' + cnt.gross + ' · 镜下 ' + cnt.micro + ' · 配对 ' + cnt.pair + ' · 四图 ' + cnt.four + '</p>' +
+          '</div>' +
+          '<a class="btn primary sm" href="quiz.html?slug=patho">进入识图练习 →</a>' +
+        '</div>' +
+        '<div class="patho-cards">' +
+          cards.map(function (c) {
+            return '<button type="button" class="patho-card" data-go="' + SL.esc(JSON.stringify(c.p)) + '"' +
+              (c.n ? '' : ' disabled') + '>' +
+              '<span class="patho-card-t">' + SL.esc(c.t) + '</span>' +
+              '<span class="patho-card-n">' + c.n + ' 道</span>' +
+              '<span class="patho-card-d">' + SL.esc(c.d) + '</span>' +
+              '<span class="patho-card-go">开始练习 →</span>' +
+            '</button>';
+          }).join('') +
+        '</div>' +
+        '<div class="patho-quick">' +
+          '<span class="small muted">快速筛选：</span>' +
+          '<button type="button" class="btn sm" data-go=\'' + SL.esc(JSON.stringify({ kind: 'gross' })) + '\'>大体标本</button>' +
+          '<button type="button" class="btn sm" data-go=\'' + SL.esc(JSON.stringify({ kind: 'micro' })) + '\'>镜下切片</button>' +
+          '<button type="button" class="btn sm" data-go=\'' + SL.esc(JSON.stringify({ kind: 'pair' })) + '\'>大体↔镜下配对</button>' +
+          '<button type="button" class="btn sm" data-go=\'' + SL.esc(JSON.stringify({ kind: 'four' })) + '\'>四图选一</button>' +
+        '</div>' +
+      '</div>';
+
+    box.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-go]');
+      if (!b) return;
+      try { go(JSON.parse(b.dataset.go)); } catch (err) { /* ignore */ }
+    });
+  }
+
+  async function run() {
+    try {
+      const idx = await SL.index();
+      META = idx.subjects.find(function (s) { return s.slug === slug; });
+      if (!META) throw new Error('找不到科目 ' + slug);
+      // 只有状态筛选才需要题目数据（科目 JSON 可能几 MB），按需加载
+      if (STATE) DATA = { questions: await SL.subjectQuestions(slug) };
+
+      const st = SL.store.stats(slug, META.count);
+      const pct = META.count ? Math.round(st.done * 100 / META.count) : 0;
+      document.title = META.name + ' · 医学学习站';
+      document.getElementById('crumbName').textContent = META.name;
+      document.getElementById('title').textContent = META.name;
+      document.getElementById('sub').textContent = META.group + ' · ' + META.chapters.length + ' 个章节';
+      document.getElementById('stats').innerHTML =
+        '<span class="stat-chip brand">题目 <b>' + SL.fmt(META.count) + '</b></span>' +
+        '<span class="stat-chip brand">章节 <b>' + META.chapters.length + '</b></span>' +
+        '<span class="stat-chip accent">已刷 <b>' + st.done + '</b></span>' +
+        '<span class="stat-chip accent">正确率 <b>' + (st.done ? Math.round(st.right * 100 / st.done) + '%' : '—') + '</b></span>' +
+        '<span class="stat-chip">进度 <b>' + pct + '%</b></span>';
+
+      // 病理学：额外显示「病理识图」面板（识图题已并入本科目）
+      if (slug === 'patho') {
+        try { await renderPathoPanel(); } catch (e) { /* 面板失败不影响主流程 */ }
+      }
+
+      document.getElementById('chapters').addEventListener('click', function (e) {
+        const row = e.target.closest('.chap');
+        if (!row) return;
+        const ch = row.dataset.ch;
+        const p = new URLSearchParams();
+        p.set('slug', slug);
+        p.set('ch', ch);
+        if (STATE) p.set('state', STATE);
+        location.href = 'quiz.html?' + p.toString();
+      });
+
+      document.getElementById('btnAll').addEventListener('click', function () {
+        const p = new URLSearchParams();
+        p.set('slug', slug);
+        if (STATE) p.set('state', STATE);
+        location.href = 'quiz.html?' + p.toString();
+      });
+      document.getElementById('btnWrong').addEventListener('click', function () {
+        location.href = 'quiz.html?slug=' + slug + '&state=wrong';
+      });
+
+      const seg = document.getElementById('segState');
+      seg.querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('on', b.dataset.s === STATE);
+      });
+      seg.addEventListener('click', function (e) {
+        const b = e.target.closest('button');
+        if (!b) return;
+        location.href = 'subject.html?slug=' + slug + (b.dataset.s ? '&state=' + b.dataset.s : '');
+      });
+
+      render();
+    } catch (e) {
+      document.getElementById('chapters').innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

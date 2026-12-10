@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>今日复习 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page page-flush">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">今日复习</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">今日复习</h1>
+    <p class="page-sub">错题、收藏和 3 天以上没碰过的题，按优先级排好。答错的题会重新排到前面。</p>
+    <div class="stat-row" id="stats"></div>
+  <div class="lost-tip" id="lostTip" hidden></div>
+  </div>
+
+  <div class="toolbar">
+    <span class="tb-label">范围</span>
+    <select class="tb-select" id="selScope">
+      <option value="">全部科目</option>
+    </select>
+    <span class="tb-label">类型</span>
+    <div class="seg" id="segReason">
+      <button class="on" data-r="">全部</button>
+      <button data-r="wrong">错题</button>
+      <button data-r="marked">收藏</button>
+      <button data-r="due">到期</button>
+    </div>
+    <span class="tb-spacer"></span>
+    <button class="btn" id="btnShuffle">换一批顺序</button>
+    <button class="btn primary" id="btnStart">开始复习 →</button>
+  </div>
+
+  <div id="list"><div class="skel" style="height:160px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('home');
+  const $ = function (id) { return document.getElementById(id); };
+  const K = SL.store.K;
+
+  let ALL = [];        // {q, slug, reason}
+  let SCOPE = '';
+  let REASON = SL.qs('r', '') || '';   // 从 URL 带入：?r=marked / ?r=wrong
+  let ORDER = [];
+
+  function syncReasonButtons() {
+    document.querySelectorAll('[data-r]').forEach(function (b) {
+      b.classList.toggle('on', (b.dataset.r || '') === REASON);
+    });
+  }
+
+  /**
+   * 有学习痕迹的科目（不依赖 SL.store.activeBanks，防止旧缓存下报错）
+   * 作答 + 收藏 + 熟悉 三轨都算
+   */
+  function activeBanks() {
+    try {
+      if (SL.store.activeBanks) return SL.store.activeBanks();
+    } catch (e) { /* 回退 */ }
+    const set = {};
+    [SL.store.K.ans, SL.store.K.mark, SL.store.K.known].forEach(function (k) {
+      const all = SL.store.get(k, {}) || {};
+      for (const b in all) {
+        const v = all[b];
+        if (Array.isArray(v) ? v.length : Object.keys(v || {}).length) set[b] = 1;
+      }
+    });
+    return Object.keys(set);
+  }
+
+  /**
+   * 不再加载整个题库！
+   * 记录里自带 brief（题干/章节/选项快照），列表直接用它渲染。
+   * 只有点「去做这题」时才按需拉那一章。
+   */
+  function recordToItem(r) {
+    const b = r.brief || {};
+    // 题号归一化：老 id 解析成当前 id（别名表保证能对上）
+    const curId = (SL.store3 && SL.store3.resolveId) ? SL.store3.resolveId(r.id) : r.id;
+    return {
+      q: {
+        id: curId,
+        stem: b.s || '(题目内容缺失)',
+        chapter: b.c || '',
+        options: (b.o || []).map(function (o) { return { key: o.k, text: o.t }; }),
+        answer: b.a || [],
+        image: b.i || '',
+        multiple: !!b.m
+      },
+      slug: r.bank || '',
+      reason: reasonOf(r),
+      rec: r,
+      hasBrief: !!r.brief
+    };
+  }
+
+  // 科目 slug → 中文名
+  var SUBJ_NAME = {};
+  function subjLabel(slug) {
+    return SUBJ_NAME[slug] || slug;
+  }
+
+  async function load() {
+    $('list').innerHTML = SL.skeleton(4);
+    const S3 = SL.store3;
+    if (!S3) { $('list').innerHTML = SL.empty('存储模块未加载', '刷新页面重试', '!'); return; }
+
+    // ① 首次使用：旧格式迁到 v3（迁移前自动备份）
+    // 每次都跑迁移（幂等）：旧数据不删，新表缺什么就补什么
+    // 之前用 meta 做守卫，一次没读到数据就永久跳过 —— 这是丢数据的根因
+    S3.autoBackupOnce();
+    try { S3.migrateFromLegacy(null); } catch (e) { console.warn(e); }
+
+    // ② 只读记录，不碰题库
+    const st = S3.stat();
+    const meta = await SL.index();     // 只有科目名，几 KB
+    (meta.subjects || []).forEach(function (s) { SUBJ_NAME[s.slug] = s.name; });
+
+    const bankNames = Object.keys(st.byBank).filter(function (b) { return b; });
+    $('selScope').innerHTML = '<option value="">全部科目</option>' +
+      bankNames.map(function (b) {
+        const m = meta.subjects.find(function (x) { return x.slug === b; });
+        return '<option value="' + b + '">' + SL.esc(m ? m.name : b) + '</option>';
+      }).join('');
+
+    // ③ 先补 brief（老记录没有题干快照 → 会显示"题目内容缺失"）
+    //    必须在渲染前完成，否则第一屏全是缺失
+    await fillMissingBriefs();
+
+    // ④ 取列表（纯内存操作）
+    const type = REASON || 'all';
+    const recs = S3.list({ type: type, bank: SCOPE || '' });
+    ALL = recs.map(recordToItem);
+
+    ORDER = ALL.slice();
+    syncReasonButtons();
+    render();
+
+    // ⑤ 孤儿提示
+    const tip = $('lostTip');
+    if (tip) {
+      if (st.orphan > 0) {
+        tip.hidden = false;
+        tip.innerHTML = '有 <b>' + st.orphan + '</b> 条记录在当前题库里找不到对应题目（已保留，未删除）。' +
+          '<a class="btn sm" href="rescue.html" style="margin-left:10px">去数据救援 →</a>';
+      } else {
+        tip.hidden = true;
+      }
+    }
+  }
+
+  /**
+   * 给缺少 brief 的老记录补快照。
+   * 只拉这些记录涉及的章节分片（通常 1~2 个），而不是全站 110 个。
+   */
+  let filling = false;
+  async function fillMissingBriefs() {
+    if (filling) return;
+    const S3 = SL.store3;
+    const R = S3.load();
+    const missing = [];
+    for (const id in R) {
+      const r = R[id];
+      if (!r.brief && !r.orphan && (r.n || r.mk)) missing.push(r);
+    }
+    if (!missing.length) return;
+    filling = true;
+
+    let filled = 0, orphaned = 0;
+    // 按科目处理：先拿该科目的章节清单（几 KB），再**只拉需要的那几章**
+    const byBank = {};
+    missing.forEach(function (r) { (byBank[r.bank] = byBank[r.bank] || []).push(r); });
+
+    for (const bank of Object.keys(byBank)) {
+      let meta = null;
+      try { meta = await SL.subject(bank); } catch (e) { continue; }
+      const chapters = (meta && meta.chapters) || [];
+      if (!chapters.length) continue;
+
+      // 逐章拉，命中需要的 id 就停（通常 1~2 章就够）
+      const need = {};
+      byBank[bank].forEach(function (r) { need[r.id] = r; });
+      let remaining = byBank[bank].length;
+
+      for (const ch of chapters) {
+        if (remaining <= 0) break;
+        let part = null;
+        try { part = await SL.loadChapter(bank, ch.key); } catch (e) { continue; }
+        const qs = (part && part.questions) || [];
+        qs.forEach(function (q) {
+          const r = need[q.id];
+          if (r && !r.brief) {
+            r.brief = S3.buildBrief(q, bank);
+            filled++;
+            remaining--;
+          }
+        });
+      }
+      // 这一科跑完还没找到的，标成 orphan
+      byBank[bank].forEach(function (r) {
+        if (!r.brief) { r.orphan = 1; orphaned++; }
+      });
+    }
+
+    if (filled || orphaned) {
+      S3.save();
+      console.info('[review] 补快照 ' + filled + ' 条，标记孤儿 ' + orphaned + ' 条');
+      ALL = S3.list({ type: REASON || 'all', bank: SCOPE || '' }).map(recordToItem);
+      ORDER = ALL.slice();
+      render();
+    }
+    filling = false;
+  }
+
+  /** 记录 → 展示用原因 */
+  function reasonOf(r) {
+    const S3 = SL.store3;
+    if (S3.isWrong(r)) return 'wrong';
+    if (S3.isMarkedRec(r)) return 'marked';
+    if (S3.isDue(r)) return 'due';
+    return 'due';
+  }
+
+  function filtered() {
+    return ORDER.filter(function (x) {
+      if (SCOPE && x.slug !== SCOPE) return false;
+      if (REASON && x.reason !== REASON) return false;
+      return true;
+    });
+  }
+
+  function render() {
+    const list = filtered();
+    // 统计一律取 store3.stat()，与侧栏、首页、题库页完全同源
+    const st = SL.store3 ? SL.store3.stat() : { pending: 0, wrong: 0, marked: 0, due: 0 };
+    $('stats').innerHTML =
+      '<span class="stat-chip brand">待复习 <b>' + st.pending + '</b></span>' +
+      '<span class="stat-chip" style="color:var(--bad)">错题 <b>' + st.wrong + '</b></span>' +
+      '<span class="stat-chip">收藏 <b>' + st.marked + '</b></span>' +
+      '<span class="stat-chip">到期 <b>' + st.due + '</b></span>';
+
+    if (!list.length) {
+      $('list').innerHTML = SL.empty('今天没有要复习的题', '去刷几道题，明天这里就有内容了', '✓');
+      return;
+    }
+    const RN = { wrong: '做错了', marked: '收藏', due: '该复习了' };
+    const RC = { wrong: 'bad', marked: 'star', due: '' };
+    $('list').innerHTML = list.map(function (x, i) {
+      const q = x.q;
+      const times = (x.rec && x.rec.nw) || 0;
+      return '<div class="rv-item">' +
+        '<div class="rv-no">' + (i + 1) + '</div>' +
+        '<div class="rv-body">' +
+          '<div class="rv-tags">' +
+            '<span class="rv-tag ' + RC[x.reason] + '">' + RN[x.reason] + '</span>' +
+            '<span class="rv-tag">' + SL.esc(subjLabel(x.slug)) + '</span>' +
+            (q.chapter ? '<span class="rv-tag">' + SL.esc(q.chapter) + '</span>' : '') +
+            (times > 1 ? '<span class="rv-tag bad">错过 ' + times + ' 次</span>' : '') +
+          '</div>' +
+          '<div class="rv-stem">' + SL.esc(q.stem || '') + '</div>' +
+        '</div>' +
+        '<a class="btn sm" href="quiz.html?slug=' + encodeURIComponent(x.slug) +
+          '&focus=' + encodeURIComponent(q.id) + '">去做这题</a>' +
+      '</div>';
+    }).join('');
+  }
+
+  $('selScope').addEventListener('change', function () { SCOPE = this.value; render(); });
+  $('segReason').addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b) return;
+    REASON = b.dataset.r;
+    this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+    render();
+  });
+  $('btnShuffle').addEventListener('click', function () {
+    ORDER = SL.shuffleArr(ALL);
+    SL.toast('已重新排序');
+    render();
+  });
+  $('btnStart').addEventListener('click', function () {
+    const list = filtered();
+    if (!list.length) { SL.toast('没有可复习的题'); return; }
+    // 全部同一科目就跳该科目的刷题页；跨科目则按第一个科目来
+    const slug = list[0].slug;
+    const ids = list.filter(function (x) { return x.slug === slug; })
+      .map(function (x) { return x.q.id; }).join(',');
+    location.href = 'quiz.html?slug=' + encodeURIComponent(slug) +
+      (ids ? '&ids=' + encodeURIComponent(ids) : '');
+  });
+
+  load().catch(function (e) { $('list').innerHTML = SL.fail(e); });
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

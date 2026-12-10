@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <div id="boot"><div class="skel" style="height:170px;margin-bottom:14px"></div>
+    <div class="skel" style="height:86px;margin-bottom:14px"></div>
+    <div class="skel" style="height:220px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/vendor/qrcode.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/qr-card.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('home');
+  const boot = document.getElementById('boot');
+  const main = document.querySelector('main');
+
+  const ICON = {
+    '局部解剖学': '局', '系统解剖学': '系', '组织学与胚胎学': '胚', '生理学': '生',
+    '生物化学与分子生物学': '化', '细胞生物学': '胞', '病原生物学': '微', '病理学': '病',
+    '病理生理学': '病', '药理学': '药', '诊断学': '诊', '内科学': '内', '外科学': '外',
+    '妇产科学': '妇', '儿科学': '儿', '神经病学': '神', '传染病学': '传', '急诊医学': '急',
+    '麻醉学': '麻', '眼科学': '眼', '耳鼻咽喉科学': '耳', '皮肤与性病学': '皮',
+    '精神病学': '精', '肿瘤学': '肿', '影像医学': '影', '全科医学': '全', '临床综合': '综'
+  };
+  SL.ICON = ICON;
+
+  function subjCard(s) {
+    const st = SL.store.stats(s.slug, s.count);
+    const pct = s.count ? Math.round(st.done * 100 / s.count) : 0;
+    // 病理学含识图题，加角标提示
+    const isPatho = s.slug === 'patho';
+    return '<a class="subj" href="subject.html?slug=' + s.slug + '">' +
+      '<div class="subj-top"><div class="subj-ico">' + (ICON[s.name] || s.name.charAt(0)) + '</div>' +
+      '<div style="min-width:0"><p class="subj-name">' + SL.esc(s.name) + '</p>' +
+      '<p class="subj-meta">' + s.chapters.length + ' 章 · ' + SL.fmt(s.count) + ' 题</p></div></div>' +
+      '<div class="subj-chips">' +
+      (isPatho ? '<span class="chip" style="color:var(--brand);border-color:#cfe5ea">含 376 道识图题</span>' : '') +
+      (st.done ? '<span class="chip">正确率 <b>' + Math.round(st.right * 100 / st.done) + '%</b></span>' : '') +
+      '</div>' +
+      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="prog-t"><span>' + pct + '% 完成</span><span>' + (s.count - st.done) + ' 题待刷</span></div>' +
+      '</a>';
+  }
+  SL.subjCard = subjCard;
+
+  /** 有学习痕迹的科目（三轨：作答 + 收藏 + 熟悉；不依赖新 API，防旧缓存报错） */
+  function activeBanksSafe() {
+    try {
+      if (SL.store.activeBanks) return SL.store.activeBanks();
+    } catch (e) { /* 回退 */ }
+    const set = {};
+    [SL.store.K.ans, SL.store.K.mark, SL.store.K.known].forEach(function (k) {
+      const all = SL.store.get(k, {}) || {};
+      for (const b in all) {
+        const v = all[b];
+        if (Array.isArray(v) ? v.length : Object.keys(v || {}).length) set[b] = 1;
+      }
+    });
+    return Object.keys(set);
+  }
+
+  /** 汇总全站今日复习队列（统一走 store3，口径与复习页一致） */
+  async function buildReviewQueue(idx) {
+    const S3 = SL.store3;
+    if (!S3) return { list: [], reason: { wrong: 0, marked: 0, due: 0 }, total: 0 };
+    // 每次都跑迁移（幂等）
+    S3.autoBackupOnce();
+    try { S3.migrateFromLegacy(null); } catch (e) {}
+    const st = S3.stat();
+    return {
+      list: [],
+      reason: { wrong: st.wrong, marked: st.marked, due: st.due },
+      total: st.pending || (st.wrong + st.marked + st.due)
+    };
+  }
+  SL.buildReviewQueue = buildReviewQueue;
+
+  async function run() {
+    try {
+      const [idx, bidx, sch] = await Promise.all([SL.index(), SL.booksIndex(), SL.school()]);
+      const g = SL.store.global();
+      const last = SL.store.last();
+      const totalQ = idx.total + idx.patho;
+      const totalSchool = idx.subjects.reduce(function (a, x) { return a + (x.school || 0); }, 0);
+
+      /* 继续学习主卡 */
+      let hero;
+      if (last && last.slug) {
+        const s = idx.subjects.find(function (x) { return x.slug === last.slug; });
+        const st = s ? SL.store.stats(s.slug, s.count) : { done: 0, right: 0 };
+        const pct = s && s.count ? Math.round(st.done * 100 / s.count) : 0;
+        hero = '<section class="hero"><div class="hero-top"><div class="hero-main">' +
+          '<div class="hero-eyebrow">继续学习</div>' +
+          '<h2 class="hero-title">' + SL.esc(s ? s.name : last.title) + '</h2>' +
+          '<p class="hero-desc">' + (last.chapter ? '上次停在「' + SL.esc(last.chapter) + '」' : '从上次的位置接着刷') +
+          '　·　已刷 ' + st.done + ' / ' + (s ? s.count : '?') + ' 题</p></div>' +
+          '<a class="hero-cta" href="' + SL.esc(last.href) + '">继续刷题 →</a></div>' +
+          '<div class="hero-bar"><div class="hero-bar-top"><span>本科目进度</span><span>' + pct + '%</span></div>' +
+          '<div class="bar"><i style="width:' + pct + '%"></i></div></div></section>';
+      } else {
+        const pctAll = totalQ ? Math.round(g.done * 100 / totalQ) : 0;
+        hero = '<section class="hero"><div class="hero-top"><div class="hero-main">' +
+          '<div class="hero-eyebrow">开始学习</div>' +
+          '<h2 class="hero-title">从内科学开始</h2>' +
+          '<p class="hero-desc">题库按科目与章节整理，真题排在前面；右下角的小窗可以随时问 AI，也能翻错题本。</p></div>' +
+          '<a class="hero-cta" href="subject.html?slug=internal">进入科目 →</a></div>' +
+          '<div class="hero-bar"><div class="hero-bar-top"><span>全站进度</span><span>' + pctAll + '%</span></div>' +
+          '<div class="bar"><i style="width:' + pctAll + '%"></i></div></div></section>';
+      }
+
+      /* 今日复习队列：先不阻塞渲染，等主内容画完再异步补上
+         （原来 await 在渲染前，首页要等所有科目分片下完才出现 → 很慢） */
+      let reviewCard = '';
+      const fillReview = function () {
+        buildReviewQueue(idx).then(function (rq) {
+          if (!rq || !rq.total) return;
+          const box = document.getElementById('reviewSlot');
+          if (!box) return;
+          box.innerHTML = '<section class="hero hero-review">' +
+            '<div class="hero-top"><div class="hero-main">' +
+              '<div class="hero-eyebrow">今日复习</div>' +
+              '<h2 class="hero-title">' + rq.total + ' 道题等着你</h2>' +
+              '<p class="hero-desc">错题 ' + rq.reason.wrong + ' 道 · 收藏 ' + rq.reason.marked +
+                ' 道 · 到期 ' + rq.reason.due + ' 道</p></div>' +
+              '<a class="hero-cta" href="review.html">开始复习 →</a></div>' +
+          '</section>';
+        }).catch(function () {});
+      };
+
+      /* 指标卡 */
+      const metrics = '<div class="metrics">' +
+        '<div class="metric"><div class="metric-k">题库总量</div>' +
+        '<div class="metric-v">' + SL.fmt(totalQ) + '</div>' +
+        '<div class="metric-s">' + idx.subjects.length + ' 个科目 · ' + idx.patho + ' 道识图题</div></div>' +
+        '<div class="metric"><div class="metric-k">真题考点</div>' +
+        '<div class="metric-v">' + SL.fmt(totalSchool) + '</div>' +
+        '<div class="metric-s">学海整理 · 排在各科最前</div></div>' +
+        '<div class="metric"><div class="metric-k">已刷题数</div><div class="metric-v">' + SL.fmt(g.done) + '</div>' +
+        '<div class="metric-s">' + (totalQ ? (100 - Math.round(g.done * 100 / totalQ)) : 100) + '% 尚未开始</div></div>' +
+        '<div class="metric"><div class="metric-k">正确率</div><div class="metric-v">' + (g.done ? g.acc + '%' : '—') + '</div>' +
+        '<div class="metric-s">' + (g.done ? '答对 ' + g.right + ' / 答错 ' + g.wrong : '还没有作答记录') + '</div></div>' +
+        '<div class="metric"><div class="metric-k">教材手册</div><div class="metric-v">' + bidx.books.length + '</div>' +
+        '<div class="metric-s">' + SL.fmt(Math.round(bidx.totalChars / 10000)) + ' 万字人卫教材</div></div>' +
+        '</div>';
+
+      /* 三大板块入口 */
+      const portals = '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>学习板块</h2></div>' +
+        '<div class="subj-grid">' +
+        '<a class="subj" href="bank.html"><div class="subj-top"><div class="subj-ico">题</div>' +
+        '<div><p class="subj-name">题库</p><p class="subj-meta">' + idx.subjects.length + ' 科目 · ' + SL.fmt(idx.total) + ' 题</p></div></div>' +
+        '<div class="subj-chips"><span class="chip">按科目 / 章节刷</span><span class="chip">真题考点 <b>' + SL.fmt(totalSchool) + '</b></span><span class="chip">收藏与错题</span></div>' +
+        '<div class="prog"><i style="width:' + (idx.total ? Math.round(g.done * 100 / idx.total) : 0) + '%"></i></div>' +
+        '<div class="prog-t"><span>进入题库</span><span>→</span></div></a>' +
+        '<a class="subj" href="books.html"><div class="subj-top"><div class="subj-ico" style="background:linear-gradient(135deg,#1d5b3f,#3d9a6c)">书</div>' +
+        '<div><p class="subj-name">教材手册</p><p class="subj-meta">' + bidx.books.length + ' 本 · ' + SL.fmt(Math.round(bidx.totalChars / 10000)) + ' 万字</p></div></div>' +
+        '<div class="subj-chips"><span class="chip">人卫教材</span><span class="chip">全文搜索</span><span class="chip">页码导航</span></div>' +
+        '<div class="prog"><i style="width:0%"></i></div>' +
+        '<div class="prog-t"><span>打开书架</span><span>→</span></div></a>' +
+        // 病理识图已并入病理学，不再单列入口卡（病理学卡片里带「含识图题」角标）
+        '</div>';
+
+      /* 分组科目 */
+      const groups = {};
+      idx.subjects.forEach(function (s) { (groups[s.group] = groups[s.group] || []).push(s); });
+      let secs = '';
+      Object.keys(groups).forEach(function (gname) {
+        const list = groups[gname];
+        const n = list.reduce(function (a, s) { return a + s.count; }, 0);
+        secs += '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(gname) +
+          '<span class="sec-count">' + list.length + ' 科 · ' + SL.fmt(n) + ' 题</span></h2>' +
+          '<a class="sec-more" href="bank.html">全部科目 →</a></div>' +
+          '<div class="subj-grid">' + list.map(subjCard).join('') + '</div>';
+      });
+
+      boot.remove();
+      main.insertAdjacentHTML('beforeend', '<div id="reviewSlot"></div>' + hero + metrics + portals + secs);
+      fillReview();
+    } catch (e) {
+      boot.innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

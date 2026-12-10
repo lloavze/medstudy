@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>教材手册 · 医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v20"></script>
+</head>
+<body>
+<header id="nav"></header>
+
+<main class="wrap page">
+  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">教材手册</span></nav>
+
+  <div class="page-head">
+    <h1 class="page-title">教材手册</h1>
+    <p class="page-sub">人民卫生出版社教材全文，按页阅读、可全文检索。做题遇到不懂的概念，直接翻到对应章节。</p>
+    <div class="stat-row" id="stats"></div>
+  </div>
+
+  <div class="toolbar">
+    <span class="tb-label">分组</span>
+    <div class="seg" id="segGroup"></div>
+    <span class="tb-spacer"></span>
+    <input class="tb-input" id="kw" type="search" placeholder="筛选教材名…">
+  </div>
+
+  <div id="list"><div class="skel" style="height:190px;margin-bottom:14px"></div>
+    <div class="skel" style="height:190px"></div></div>
+</main>
+
+<script src="js/vendor/panzoom.js?v=v20"></script>
+<script src="js/core.js?v=v20"></script>
+<script src="js/store3.js?v=v20"></script>
+<script src="js/cloud-ai.js?v=v20"></script>
+<script>
+(function () {
+  'use strict';
+  SL.mountNav('books');
+  let IDX = null, GROUP = '', KW = '';
+
+  // 封面配色按 slug 哈希稳定分配
+  function cov(slug) {
+    let h = 0;
+    for (let i = 0; i < slug.length; i++) h = (h * 31 + slug.charCodeAt(i)) >>> 0;
+    return 'cov-' + (h % 6 + 1);
+  }
+
+  function card(b) {
+    const rd = SL.store.get(SL.store.K.read, {})[b.slug] || 0;
+    const pct = b.pages ? Math.min(100, Math.round(rd * 100 / b.pages)) : 0;
+    return '<a class="book" href="book.html?slug=' + b.slug + '">' +
+      '<div class="book-cover ' + cov(b.slug) + '">' +
+      '<span class="book-ed">' + (b.edition ? '第 ' + b.edition + ' 版' : '教材') + '</span>' +
+      '<span class="book-nm">' + SL.esc(b.name) + '</span></div>' +
+      '<div class="book-body"><span class="book-subj">' + SL.esc(b.subject) + '</span>' +
+      '<div class="book-meta"><span>' + b.pages + ' 页</span><span>' + SL.fmt(Math.round(b.chars / 10000)) + ' 万字</span></div>' +
+      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="prog-t"><span>' + (pct ? '读到第 ' + rd + ' 页' : '未开始') + '</span><span>' + pct + '%</span></div>' +
+      '</div></a>';
+  }
+
+  function render() {
+    let bs = IDX.books.slice();
+    if (GROUP) bs = bs.filter(function (b) { return b.group === GROUP; });
+    if (KW) bs = bs.filter(function (b) { return b.name.indexOf(KW) >= 0 || b.subject.indexOf(KW) >= 0; });
+    const box = document.getElementById('list');
+    if (!bs.length) { box.innerHTML = SL.empty('没有匹配的教材', '换个关键词或分组', '📕'); return; }
+
+    const groups = {};
+    bs.forEach(function (b) { (groups[b.group] = groups[b.group] || []).push(b); });
+    box.innerHTML = Object.keys(groups).map(function (g) {
+      const arr = groups[g];
+      const n = arr.reduce(function (a, b) { return a + b.chars; }, 0);
+      return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(g) +
+        '<span class="sec-count">' + arr.length + ' 本 · ' + SL.fmt(Math.round(n / 10000)) + ' 万字</span></h2></div>' +
+        '<div class="book-grid">' + arr.map(card).join('') + '</div>';
+    }).join('');
+  }
+
+  async function run() {
+    try {
+      IDX = await SL.booksIndex();
+      document.getElementById('stats').innerHTML =
+        '<span class="stat-chip brand">教材 <b>' + IDX.books.length + '</b> 本</span>' +
+        '<span class="stat-chip brand">正文 <b>' + SL.fmt(Math.round(IDX.totalChars / 10000)) + '</b> 万字</span>' +
+        '<span class="stat-chip">段落 <b>' + SL.fmt(IDX.totalParas) + '</b></span>';
+
+      const gnames = [];
+      IDX.books.forEach(function (b) { if (gnames.indexOf(b.group) < 0) gnames.push(b.group); });
+      document.getElementById('segGroup').innerHTML =
+        '<button class="on" data-g="">全部</button>' +
+        gnames.map(function (n) { return '<button data-g="' + SL.esc(n) + '">' + SL.esc(n) + '</button>'; }).join('');
+      document.getElementById('segGroup').addEventListener('click', function (e) {
+        const b = e.target.closest('button');
+        if (!b) return;
+        GROUP = b.dataset.g;
+        this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+        render();
+      });
+      document.getElementById('kw').addEventListener('input', function () { KW = this.value.trim(); render(); });
+
+      render();
+    } catch (e) {
+      document.getElementById('list').innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+  });
+}
+</script>
+<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+</body>
+</html>

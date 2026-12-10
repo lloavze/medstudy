@@ -1,0 +1,254 @@
+{
+ "points": [
+  {
+   "name": "诊断学",
+   "slug": "diagnose",
+   "link": "诊断学",
+   "count": 130,
+   "chapters": 5,
+   "hot": 31,
+   "withAnswer": 34,
+   "maxFreq": 9
+  },
+  {
+   "name": "药理学",
+   "slug": "pharm",
+   "link": "药理学",
+   "count": 128,
+   "chapters": 26,
+   "hot": 2,
+   "withAnswer": 75,
+   "maxFreq": 3
+  },
+  {
+   "name": "中医学",
+   "slug": "tcm",
+   "link": "中医学",
+   "count": 16,
+   "chapters": 7,
+   "hot": 0,
+   "withAnswer": 9,
+   "maxFreq": 0
+  },
+  {
+   "name": "人体寄生虫学",
+   "slug": "parasite",
+   "link": "病原生物学",
+   "count": 105,
+   "chapters": 26,
+   "hot": 8,
+   "withAnswer": 66,
+   "maxFreq": 5
+  },
+  {
+   "name": "病理生理学",
+   "slug": "pathophys",
+   "link": "病理生理学",
+   "count": 14,
+   "chapters": 1,
+   "hot": 0,
+   "withAnswer": 13,
+   "maxFreq": 0
+  },
+  {
+   "name": "局部解剖学",
+   "slug": "anat-reg",
+   "link": "局部解剖学",
+   "count": 30,
+   "chapters": 1,
+   "hot": 0,
+   "withAnswer": 19,
+   "maxFreq": 0
+  },
+  {
+   "name": "遗传学",
+   "slug": "genetics",
+   "link": "医学遗传学",
+   "count": 163,
+   "chapters": 41,
+   "hot": 0,
+   "withAnswer": 90,
+   "maxFreq": 0
+  },
+  {
+   "name": "全科医学",
+   "slug": "gp",
+   "link": "全科医学",
+   "count": 41,
+   "chapters": 14,
+   "hot": 0,
+   "withAnswer": 21,
+   "maxFreq": 2
+  }
+ ],
+ "papers": [
+  {
+   "name": "生物化学与分子生物学",
+   "slug": "biochem",
+   "source": "学海-生化.pdf",
+   "pages": 90,
+   "units": 6,
+   "sections": 167,
+   "items": 950,
+   "grades": [
+    "2008",
+    "2009",
+    "2018",
+    "2019",
+    "2020"
+   ]
+  },
+  {
+   "name": "生理学",
+   "slug": "physio",
+   "source": "学海-生理.pdf",
+   "pages": 79,
+   "units": 6,
+   "sections": 106,
+   "items": 753,
+   "grades": [
+    "2016",
+    "2017",
+    "2018",
+    "2019",
+    "2020"
+   ]
+  },
+  {
+   "name": "大一上（公共基础）",
+   "slug": "freshman-1",
+   "source": "学海浮舟2023年版抢救版大一上学期.pdf",
+   "pages": 204,
+   "units": 33,
+   "sections": 108,
+   "items": 1131,
+   "grades": [
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2013",
+    "2014",
+    "2015",
+    "2016",
+    "2018",
+    "2020",
+    "2021",
+    "2022"
+   ]
+  },
+  {
+   "name": "大一下（公共基础）",
+   "slug": "freshman-2",
+   "source": "学海浮舟2023年版抢救版大一下学期.pdf",
+   "pages": 220,
+   "units": 24,
+   "sections": 125,
+   "items": 922,
+   "grades": [
+    "2008",
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2013",
+    "2014",
+    "2015",
+    "2016",
+    "2017",
+    "2018",
+    "2021",
+    "2022"
+   ]
+  },
+  {
+   "name": "医学遗传学",
+   "slug": "genetics",
+   "source": "学海遗传.pdf",
+   "pages": 62,
+   "units": 12,
+   "sections": 65,
+   "items": 515,
+   "grades": [
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2013",
+    "2014",
+    "2015",
+    "2016",
+    "2017",
+    "2019"
+   ]
+  },
+  {
+   "name": "病理学",
+   "slug": "patho",
+   "source": "病理学海.pdf",
+   "pages": 138,
+   "units": 26,
+   "sections": 226,
+   "items": 1343,
+   "grades": [
+    "2008",
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2013",
+    "2014",
+    "2015",
+    "2016",
+    "2017"
+   ]
+  },
+  {
+   "name": "病理生理学",
+   "slug": "pathophys",
+   "source": "病生学海.pdf",
+   "pages": 53,
+   "units": 13,
+   "sections": 78,
+   "items": 470,
+   "grades": [
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2014",
+    "2015",
+    "2016",
+    "2017",
+    "2018"
+   ]
+  },
+  {
+   "name": "药理学",
+   "slug": "pharm",
+   "source": "药理学海.pdf",
+   "pages": 84,
+   "units": 21,
+   "sections": 90,
+   "items": 859,
+   "grades": [
+    "2009",
+    "2010",
+    "2011",
+    "2012",
+    "2013",
+    "2014",
+    "2015",
+    "2016",
+    "2017",
+    "2019"
+   ]
+  }
+ ],
+ "stat": {
+  "pointSubjects": 8,
+  "points": 627,
+  "papers": 8,
+  "paperItems": 6943
+ }
+}
