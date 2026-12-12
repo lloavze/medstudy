@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>设置 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -25,10 +25,10 @@
   <div id="settingsBox"><div class="skel" style="height:220px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
@@ -45,6 +45,7 @@
     })();
     const marks = SL.store.allOf(K.mark).length;
     const knowns = SL.store.allOf(K.known).length;
+    const s3 = window.SL && SL.store3 ? SL.store3.stat() : null;
 
     $('settingsBox').innerHTML =
       /* ---- 学习偏好 ---- */
@@ -75,7 +76,7 @@
         '<h2 class="card-title">学习概况</h2>' +
         '<div class="set-metrics">' +
           metric('已作答', g.done) + metric('正确率', g.done ? g.acc + '%' : '—') +
-          metric('收藏', marks) + metric('已熟悉', knowns) +
+          metric('收藏', s3 ? s3.marked : marks) + metric('已熟悉', s3 ? s3.mastered : knowns) +
           metric('连续学习', streak.count ? streak.count + ' 天' : '—') +
           metric('模拟考试', exams.length ? exams.length + ' 场' : '—') +
         '</div>' +
@@ -219,10 +220,18 @@
       const before = SL.store.get(K.ans, {});
       const merged = mergeAns(before, data.ans || {});
       SL.store.set(K.ans, merged);
-      SL.store.set(K.mark, mergeIdList(before.mark, data.mark || {}));
-      SL.store.set(K.known, mergeIdList(before.known, data.known || {}));
+      // before 是整个 ans 表，拿 before.mark 是 undefined（旧代码在这里必抛 TypeError）
+      SL.store.set(K.mark, mergeIdList(SL.store.get(K.mark, {}), data.mark || {}));
+      SL.store.set(K.known, mergeIdList(SL.store.get(K.known, {}), data.known || {}));
       const log = (data.examLog || []).concat(SL.store.get(K.examLog, []));
       SL.store.set(K.examLog, dedupeExams(log));
+      // 重建 v3 记录表（导入的记录要立刻能在错题本/复习页看到）
+      try {
+        if (window.SL && SL.store3) {
+          SL.store3.reload();
+          SL.store3.migrateFromLegacy(null);
+        }
+      } catch (e) { /* ignore */ }
       SL.toast('已恢复学习记录');
       render();
     };
@@ -257,6 +266,7 @@
   }
   function mergeIdList(a, b) {
     const out = {};
+    a = a || {}; b = b || {};
     const banks = Object.keys(a).concat(Object.keys(b));
     banks.forEach(function (k) {
       out[k] = Array.from(new Set((a[k] || []).concat(b[k] || [])));
@@ -309,19 +319,38 @@
     // 先备份
     exportRecords();
     if (scope === 'wrong') {
+      // 「清空错题本」= 把错题都标成已掌握，而不是删作答记录。
+      // 旧代码是 `if (last.ok === true) delete`，删的恰恰是答对的题，
+      // 错的留着，按钮语义完全反了。
+      let n = 0;
+      try {
+        if (window.SL && SL.store3) {
+          const R = SL.store3.load();
+          for (const id in R) {
+            const r = R[id];
+            if (!r.orphan && (r.nw || 0) > 0 && !r.mast) { r.mast = 1; n++; }
+          }
+          SL.store3.save();
+          SL.store3.emit();
+        }
+      } catch (e) { /* ignore */ }
+      // 同时把 sl:ans 里的错误记录改成答对，保证两套口径一致
       const ans = SL.store.get(K.ans, {});
       for (const bank in ans) {
         for (const id in ans[bank]) {
           const list = Array.isArray(ans[bank][id]) ? ans[bank][id] : [ans[bank][id]];
-          const last = list[list.length - 1];
-          if (last && last.ok === true) delete ans[bank][id];
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i] && typeof list[i].ok === 'boolean') { list[i].ok = true; break; }
+          }
+          ans[bank][id] = list;
         }
       }
       SL.store.set(K.ans, ans);
-      SL.toast('错题本已清空');
+      SL.toast('已清空错题本（' + n + ' 题标为已掌握，作答记录保留）');
     } else if (scope === 'ans') {
       SL.store.set(K.ans, {});
       SL.store.set(K.examLog, []);
+      try { if (window.SL && SL.store3) { SL.store3.reload(); SL.store3.save(); } } catch (e) {}
       SL.toast('作答记录已清空');
     } else {
       SL.store.reset();
