@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>刷题 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -42,6 +42,7 @@
   <div id="q"><div class="skel" style="height:320px"></div></div>
 
   <p class="quiz-hint" id="quizHint"></p>
+  <p class="quiz-hint" id="loadMoreTip" hidden style="color:var(--brand)"></p>
   <div class="quiz-offline" id="offlineBox" hidden>
     <button class="btn sm" id="btnOffline">📥 离线保存本题库</button>
     <span class="small muted" id="offlineTip"></span>
@@ -62,16 +63,16 @@
 
 <!-- 模拟考试设置 -->
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
   SL.mountNav('bank');
   const K = SL.store.K;
-  const slug = SL.qs('slug', 'internal');
+  const slug = SL.qs('slug', '');   // 空值交给 run() 按 index.json 兜底，别写死不存在的 internal
   const CH = SL.qs('ch', '');
   const STATE = SL.qs('state', '');
   const KW = SL.qs('kw', '');
@@ -84,8 +85,13 @@
   const IS_EXAM = SL.qs('exam', '') === '1';
   // 病理识图已并入病理学题库（slug = patho），旧路由 pathoimg 仍兼容。
   const isPatho = slug === 'patho' || slug === 'pathoimg';
-  const realSlug = slug === 'pathoimg' ? 'patho' : slug;
-  const BANK = 'patho';   // 识图与病理学共用作答记录，不丢历史
+  // 带 ?slug= 就按当前科目；不带则在 run() 里按 index.json 兜底（以前写死 internal，
+  // 而题库里根本没有 internal 这个 slug，直接抛「找不到科目」）。
+  let realSlug = slug === 'pathoimg' ? 'patho' : slug;
+  // 作答记录永远写进「当前科目的 slug」。
+  // 以前这里写死成 'patho'，导致在生理学/生化/药理……答的题全被记到病理学名下，
+  // 错题本再拿 bank=patho 去病理学章节里找这些 id 找不到，就整批标成孤儿藏起来。
+  let BANK = realSlug;
 
   const $ = function (id) { return document.getElementById(id); };
   let quiz = null, META = null, DATA = null, idx = 0;
@@ -195,8 +201,8 @@
   async function maybeLoadMore() {
     if (!LOADER || !LOADER.hasMore() || loadingMore) return;
     loadingMore = true;
-    const btn = document.getElementById('loadMoreBtn');
-    if (btn) btn.style.display = '';
+    const tip = document.getElementById('loadMoreTip');
+    if (tip) { tip.hidden = false; tip.textContent = '正在加载下一批题目…'; }
     try {
       await LOADER.loadMore();
       // 把新题目并进 Quiz（quiz.all 变了要重新 apply 才会进 list）
@@ -211,9 +217,12 @@
         head();
         sheet();
       }
-      if (btn) btn.style.display = 'none';
+      if (tip) {
+        if (LOADER.hasMore()) tip.textContent = '已加载到第 ' + quiz.list.length + ' 题，继续点下一题可再加载';
+        else { tip.textContent = '本科目题目已全部加载'; setTimeout(function () { tip.hidden = true; }, 2500); }
+      }
     } catch (e) {
-      if (btn) { btn.textContent = '加载失败，点击重试'; }
+      if (tip) { tip.hidden = false; tip.textContent = '下一批加载失败，检查网络后点「下一题」重试'; }
     }
     loadingMore = false;
   }
@@ -558,6 +567,13 @@
   async function run() {
     try {
       const meta = await SL.index();
+      // 没带 slug（或带了个题库里不存在的）：退到第一个可用科目，而不是直接报错
+      if (!realSlug || !meta.subjects.some(function (s) { return s.slug === realSlug; })) {
+        const fb = (meta.subjects || [])[0];
+        if (!fb) throw new Error('题库索引为空');
+        realSlug = fb.slug;
+        BANK = realSlug;
+      }
       // 识图已并入病理学题库，统一走 SL.subject；旧路由 pathoimg 映射到 patho
       const data = await SL.subject(realSlug);
       META = meta.subjects.find(function (s) { return s.slug === realSlug; });
@@ -615,6 +631,11 @@
         onRender: function () {}
       });
       SL._quizRef = quiz;
+      // 给 AI 小窗 / 其他模块一个稳定的题目索引（ai-window 找的是 window.SLQuiz）
+      try {
+        window.SLQuiz = quiz;
+        if (!quiz.qs) quiz.qs = quiz.all;
+      } catch (e) { /* ignore */ }
       quiz.filter.chapter = CH;
       quiz.filter.state = STATE;
       quiz.filter.kw = KW;
