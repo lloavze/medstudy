@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -20,12 +20,12 @@
     <div class="skel" style="height:220px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/vendor/qrcode.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
-<script src="js/qr-card.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/vendor/qrcode.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
+<script src="js/qr-card.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
@@ -99,8 +99,12 @@
       const [idx, bidx, sch] = await Promise.all([SL.index(), SL.booksIndex(), SL.school()]);
       const g = SL.store.global();
       const last = SL.store.last();
-      const totalQ = idx.total + idx.patho;
+      // idx.total 已经是全部科目的题量之和（含 patho）；
+      // 以前写成 idx.total + idx.patho，把已并入病理学的 816 道识图题算了两遍。
+      const totalQ = idx.total;
       const totalSchool = idx.subjects.reduce(function (a, x) { return a + (x.school || 0); }, 0);
+      // 「开始学习」兜底链接不能写死 slug（题库里没有 internal 这个科目）
+      const firstSlug = (idx.subjects[0] && idx.subjects[0].slug) || 'anat-reg';
 
       /* 继续学习主卡 */
       let hero;
@@ -122,7 +126,7 @@
           '<div class="hero-eyebrow">开始学习</div>' +
           '<h2 class="hero-title">从内科学开始</h2>' +
           '<p class="hero-desc">题库按科目与章节整理，真题排在前面；右下角的小窗可以随时问 AI，也能翻错题本。</p></div>' +
-          '<a class="hero-cta" href="subject.html?slug=internal">进入科目 →</a></div>' +
+          '<a class="hero-cta" href="subject.html?slug=' + encodeURIComponent(firstSlug) + '">进入科目 →</a></div>' +
           '<div class="hero-bar"><div class="hero-bar-top"><span>全站进度</span><span>' + pctAll + '%</span></div>' +
           '<div class="bar"><i style="width:' + pctAll + '%"></i></div></div></section>';
       }
