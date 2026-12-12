@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>阅读 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -54,18 +54,18 @@
   </div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
   SL.mountNav('books');
-  const slug = SL.qs('slug', 'internal');
+  const slug = SL.qs('slug', '');   // 空值在 run() 里按书架清单兜底
   const KW = SL.qs('q', '');
   const $ = function (id) { return document.getElementById(id); };
-  let B = null, cur = 0, HITS = [], hitIdx = -1;
+  let B = null, cur = 0, HITS = [], hitIdx = -1, CURSLUG = slug;
 
   function esc(s) { return SL.esc(s); }
 
@@ -91,7 +91,7 @@
 
     // 记录阅读进度
     const rd = SL.store.get(SL.store.K.read, {});
-    rd[slug] = pg.page;
+    rd[CURSLUG] = pg.page;
     SL.store.set(SL.store.K.read, rd);
 
     if (scroll !== false) window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -125,7 +125,21 @@
 
   async function run() {
     try {
-      B = await SL.book(slug);
+      // 没带 slug 或带了个书架里没有的：退到第一本，别直接 404 卡住
+      let pick = slug;
+      try {
+        const bidx = await SL.booksIndex();
+        const books = bidx.books || [];
+        if (!pick || !books.some(function (b) { return b.slug === pick; })) {
+          pick = (books[0] || {}).slug || pick;
+        }
+      } catch (e) { /* 清单拿不到就按原 slug 试 */ }
+      if (!pick) {
+        $('body').innerHTML = SL.empty('还没有可读的教材', '书架里暂时没有内容', '📕');
+        return;
+      }
+      CURSLUG = pick;
+      B = await SL.book(pick);
       document.title = B.name + ' · 教材手册';
       $('crumbName').textContent = B.name;
       $('title').textContent = B.name;
@@ -133,7 +147,7 @@
         B.pages + ' 页 · ' + SL.fmt(Math.round(B.chars / 10000)) + ' 万字';
 
       $('slider').max = B.content.length - 1;
-      const rd = SL.store.get(SL.store.K.read, {})[slug];
+      const rd = SL.store.get(SL.store.K.read, {})[CURSLUG];
       let start = 0;
       if (rd) {
         const j = B.content.findIndex(function (p) { return p.page >= rd; });
@@ -186,7 +200,13 @@
       renderPage(start);
       if (KW) { search(KW); if (HITS.length) renderPage(HITS[0].i, false); }
     } catch (e) {
-      $('body').innerHTML = SL.fail(e);
+      // 教材正文数据缺失（仓库里只有书架清单、没有 books/<slug>.json）时
+      // 给一句人话，别甩一屏 JS 报错
+      $('body').innerHTML = SL.empty(
+        '这本教材的正文还没上传',
+        '书架清单里有这本，但 assets/data/books/' + CURSLUG + '.json 不存在，暂时读不了。',
+        '📕') +
+        '<p style="text-align:center;margin-top:10px"><a class="btn" href="books.html">返回书架</a></p>';
     }
   }
 
