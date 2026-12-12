@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>题库 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -41,10 +41,10 @@
     <div class="skel" style="height:120px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
@@ -117,7 +117,9 @@
     try {
       IDX = await SL.index();
       const g = SL.store.global();
-      const total = IDX.total + IDX.patho;
+      // IDX.total 已经是全部科目题量之和（含 patho）；
+      // 以前写成 IDX.total + IDX.patho，把已并入病理学的 816 道识图题算了两遍。
+      const total = IDX.total;
 
       document.getElementById('stats').innerHTML =
         '<span class="stat-chip brand">科目 <b>' + IDX.subjects.length + '</b></span>' +
