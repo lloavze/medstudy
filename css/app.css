@@ -57,6 +57,10 @@ body {
 a { color: inherit; text-decoration: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 img { max-width: 100%; display: block; }
+/* hidden 属性必须永远赢过类里的 display：
+   .lost-tip / .exam-clock / .offlineBox / .pp-cfg-row 这类都写了 display:flex，
+   会把浏览器默认的 [hidden]{display:none} 压掉，元素变成空框露在页面上。 */
+[hidden] { display: none !important; }
 
 /* ---------------- 布局 ---------------- */
 .wrap { max-width: 1180px; margin: 0 auto; padding: 0 20px; }
