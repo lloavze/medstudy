@@ -140,11 +140,14 @@
         return '<option value="' + b + '">' + SL.esc(m ? m.name : b) + '</option>';
       }).join('');
 
-    // ③ 先补 brief（老记录没有题干快照 → 会显示"题目内容缺失"）
+    // ③ 自动归科：把 v20 记错 bank 的历史记录挪回正确科目（只跑一次）
+    try { await SL.autoRehome(); } catch (e) { /* 拿不到索引就跳过 */ }
+
+    // ④ 先补 brief（老记录没有题干快照 → 会显示"题目内容缺失"）
     //    必须在渲染前完成，否则第一屏全是缺失
     await fillMissingBriefs();
 
-    // ④ 取列表（纯内存操作）
+    // ⑤ 取列表（纯内存操作）
     const type = REASON || 'all';
     const recs = S3.list({ type: type, bank: SCOPE || '' });
     ALL = recs.map(recordToItem).filter(function (x) { return !!x.reason; });
@@ -153,7 +156,7 @@
     syncReasonButtons();
     render();
 
-    // ⑤ 孤儿提示
+    // ⑥ 孤儿提示
     const tip = $('lostTip');
     if (tip) {
       if (st.orphan > 0) {
