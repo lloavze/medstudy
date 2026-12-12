@@ -122,6 +122,18 @@
     return writeRaw(K.rec, REC || {});
   }
 
+  /**
+   * 丢弃内存缓存，下次访问重新从 localStorage 读。
+   * 重置/导入/外部改库之后必须调用，否则内存里的旧记录会在下一次 save()
+   * 时把刚清空的数据整份写回去（表现为「恢复出厂后又活了」）。
+   */
+  function reload() {
+    REC = null;
+    _statCache = null;
+    clearAliasCache();
+    return load();
+  }
+
   /** 取一条记录（不存在返回 null，不自动创建） */
   function get(id) {
     return load()[id] || null;
@@ -159,7 +171,10 @@
       o: opts,                                  // 选项（截断）
       a: (q.answer || []).slice(0, 4),          // 答案
       i: q.image || q.imageRef || '',           // 是否有图
-      m: q.multiple ? 1 : 0
+      m: q.multiple ? 1 : 0,
+      ty: q.type || 'mcq',                      // 题型（错题本据此决定渲染选项还是解析）
+      ex: String(q.explain || '').slice(0, 200),// 解析（错题本省略拉题库）
+      tk: q.section || ''                       // 小节（识图题的「四图/配对」靠它区分）
     };
   }
 
@@ -179,7 +194,10 @@
   /**
    * 记录一次作答。
    * @param q      题目对象（需要 id）
-   * @param ok     本次是否答对
+   * @param ok     本次是否答对：true / false 才算一次判分作答；
+   *               null / undefined 表示「只是看了一下答案」（填空、简答的"看答案"，
+   *               或题库缺参考答案），这种只加浏览计数 nr，不动 n/nw/first/间隔，
+   *               否则会把看答案记成答错、拉低正确率、把题塞进错题本。
    * @param bank   科目 slug
    * @param at     时间戳（默认现在）
    */
@@ -188,11 +206,23 @@
     const now = at || Date.now();
     const r = ensure(q.id, bank);
     if (!r.brief && q.stem) r.brief = buildBrief(q, bank);
+    r.last = now;
+    r.bank = bank || r.bank || '';
+
+    // ---- 未判分：只记浏览，不影响任何统计口径 ----
+    if (ok !== true && ok !== false) {
+      r.nr = (r.nr || 0) + 1;
+      r.t = now;
+      dirty = true;
+      save();
+      emit();
+      return r;
+    }
+
     r.n = (r.n || 0) + 1;
     if (!ok) r.nw = (r.nw || 0) + 1;
     if (r.first === null || r.first === undefined) r.first = ok ? 1 : 0;
     r.ok = ok ? 1 : 0;
-    r.last = now;
 
     // SM-2 间隔重复：答对按 efactor 拉长间隔，答错回到 1 天
     const cur = {
@@ -255,6 +285,50 @@
     return !!r.mast;
   }
 
+  /**
+   * 用剩余作答历史重建一条记录（撤销 / 删掉某次作答后调用）。
+   * 保留 mk / mast / brief / bank，重算 n / nw / first / ok / 间隔状态。
+   */
+  function rebuildFromHistory(q, bank, hist) {
+    if (!q || !q.id) return null;
+    const list = Array.isArray(hist) ? hist : [];
+    const R = load();
+    let r = R[q.id];
+    if (!list.length) {
+      // 全部撤销了：保留收藏/掌握，其余归零
+      if (!r) return null;
+      r.n = 0; r.nw = 0; r.ok = null; r.first = null;
+      r.interval = 0; r.repetition = 0; r.efactor = 2.5; r.correctStreak = 0;
+      r.box = 0; r.due = 0; r.last = 0; r.t = Date.now();
+      save(); emit();
+      return r;
+    }
+    if (!r) r = ensure(q.id, bank);
+    if (!r.brief && q.stem) r.brief = buildBrief(q, bank);
+    let n = 0, nw = 0, first = null, last = 0, lastOk = null;
+    list.forEach(function (h) {
+      if (!h || typeof h !== 'object') return;
+      if (h.t && h.t > last) last = h.t;
+      if (h.ok !== true && h.ok !== false) return;
+      n++;
+      if (h.ok === false) nw++;
+      if (first === null) first = h.ok ? 1 : 0;
+      lastOk = h.ok ? 1 : 0;
+    });
+    r.n = n; r.nw = nw; r.first = first; r.ok = lastOk; r.last = last;
+    if (bank) r.bank = bank;
+    r.repetition = nw > 0 ? 0 : Math.min(2, Math.floor(n / 2));
+    r.interval = r.repetition === 0 ? 1 : (r.repetition === 1 ? 1 : 6);
+    r.efactor = Math.max(1.3, 2.5 - nw * 0.15);
+    r.box = Math.min(5, Math.max(0, Math.round(Math.log2(Math.max(1, r.interval)))));
+    r.due = startOfToday(last || Date.now()) + r.interval * 86400000;
+    // 撤销后 nw 归零了就别再算错题
+    if (!nw) r.mast = r.mast ? 1 : 0;
+    r.t = Date.now();
+    save(); emit();
+    return r;
+  }
+
   /* ================= 派生判断 ================= */
 
   function isWrong(r) {
@@ -289,9 +363,11 @@
    * 不许自己遍历算 —— 这是「数字不一致」的根治办法。
    */
   function stat() {
+    if (_statCache) return _statCache;
     const R = load();
     const today = startOfToday();
     let wrong = 0, marked = 0, due = 0, answered = 0, firstOk = 0, orphan = 0, mastered = 0;
+    let lastOk = 0;
     const byBank = {};
 
     for (const id in R) {
@@ -299,14 +375,16 @@
       if (r.orphan) { orphan++; continue; }
       if (isAnswered(r)) answered++;
       if (r.first === 1) firstOk++;
+      if (r.ok === 1) lastOk++;
       if (isWrong(r)) wrong++;
       if (isMarkedRec(r)) marked++;
       if (isDue(r, today)) due++;
       if (r.mast) mastered++;
       if (isAnswered(r) || isMarkedRec(r)) {
         const b = r.bank || '';
-        if (!byBank[b]) byBank[b] = { answered: 0, wrong: 0, marked: 0, due: 0 };
+        if (!byBank[b]) byBank[b] = { answered: 0, right: 0, wrong: 0, marked: 0, due: 0 };
         if (isAnswered(r)) byBank[b].answered++;
+        if (r.ok === 1) byBank[b].right++;
         if (isWrong(r)) byBank[b].wrong++;
         if (isMarkedRec(r)) byBank[b].marked++;
         if (isDue(r, today)) byBank[b].due++;
@@ -326,7 +404,14 @@
       pending: pending,
       wrong: wrong, marked: marked, due: due,
       answered: answered, mastered: mastered, orphan: orphan,
+      // done / right / accuracy 三个字段是给「科目进度」用的，口径统一在这里：
+      //   done      = 已判分作答过的题数（不含只勾选没提交的）
+      //   right     = 最近一次答对
+      //   accuracy  = 首次作答正确率（写进错题本/复习页说明里那个口径）
+      done: answered,
+      right: lastOk,
       accuracy: answered ? Math.round(firstOk * 100 / answered) : 0,
+      lastAccuracy: answered ? Math.round(lastOk * 100 / answered) : 0,
       byBank: byBank,
       today: today
     };
@@ -443,6 +528,10 @@
     const known = readRaw('sl:known', {}) || {};
     const R = load();
     let added = 0, merged = 0;
+    // ⚠ 铁律：已经存在的 v3 记录**绝不重算判定字段**。
+    // 以前这里对每条记录都重写 repetition/interval/due，导致每次打开
+    // 错题本/复习页/首页都把 SM-2 进度打回「1 天」，答对的题天天到期。
+    // 现在只为「v3 里还没有」的题目建记录，已有的最多补空 bank 字段。
 
     // 幂等保证：旧数据永远不删，每次调用都会补齐新表里缺的
     // （之前用 meta 做守卫，一旦某次没读到数据就永久跳过，导致丢数据）
@@ -459,41 +548,42 @@
       for (const id in rec) {
         const hist = toList(rec[id]);
         if (!hist.length) continue;
-        let r = R[id];
-        if (r) { merged++; }
-        else {
-          r = { id: id, legacyIds: [], n: 0, nw: 0, ok: null, first: null,
-                box: 0, due: 0, last: 0, mk: 0, mast: 0, orphan: 0,
-                bank: (idToBank && idToBank[id]) || bank, t: Date.now() };
-          R[id] = r;
-          added++;
-        }
-        // 用历史记录重算聚合值（保留全部历史信息）
+
+        // 只认「真正判过分」的条目：老数据里的 _sel（多选勾选中间态）和
+        // ok=null（看答案）不算作答，否则迁移会把复习一遍记成答错。
         let n = 0, nw = 0, first = null, last = 0, lastOk = null;
         hist.forEach(function (h) {
-          if (!h) return;
+          if (!h || typeof h !== 'object') return;
+          if (h.t && h.t > last) last = h.t;
+          if (h.ok !== true && h.ok !== false) return;
           n++;
           if (h.ok === false) nw++;
           if (first === null) first = h.ok ? 1 : 0;
-          if (h.t && h.t > last) last = h.t;
           lastOk = h.ok ? 1 : 0;
         });
-        // 记录别名：如果这条记录的 id 在题库里已被替换，别名表保证能解析
-        if (idToBank && !idToBank[id]) {
-          // 这个 id 不在当前题库 → 可能已换号，交给上层建别名
+        if (!n) continue;              // 全是勾选/看答案，没有可迁移的判分记录
+
+        const b = (idToBank && idToBank[id]) || bank;
+        let r = R[id];
+        if (r) {
+          // 已有记录：只补空字段，判定与间隔状态一个字都不动
+          if (!r.bank && b) r.bank = b;
+          merged++;
+          continue;
         }
-        r.n = Math.max(r.n || 0, n);
-        r.nw = Math.max(r.nw || 0, nw);
-        if (r.first === null || r.first === undefined) r.first = first;
-        r.ok = lastOk;
-        r.last = Math.max(r.last || 0, last);
-        // 用 SM-2 重建间隔状态：错得多的 repetition 归零，对得多的按次数递推
-        r.repetition = nw > 0 ? 0 : Math.min(3, Math.floor(n / 2));
-        r.interval = r.repetition === 0 ? 1 : (r.repetition === 1 ? 1 : 6);
+
+        r = { id: id, legacyIds: [], n: n, nw: nw, ok: lastOk, first: first,
+              box: 0, due: 0, last: last, mk: 0, mast: 0, orphan: 0,
+              interval: 0, repetition: 0, efactor: 2.5, correctStreak: 0,
+              bank: b, brief: null, t: Date.now() };
+        // 首次建记录时按历史粗算一次间隔（之后由 recordAnswer 维护）
+        r.repetition = nw > 0 ? 0 : Math.min(2, Math.floor(n / 2));
+        r.interval = nw > 0 ? 1 : (r.repetition === 0 ? 1 : (r.repetition === 1 ? 1 : 6));
         r.efactor = Math.max(1.3, 2.5 - nw * 0.15);
         r.box = Math.min(5, Math.max(0, Math.round(Math.log2(Math.max(1, r.interval)))));
-        r.due = startOfToday(r.last || Date.now()) + r.interval * 86400000;
-        r.t = Date.now();
+        r.due = startOfToday(last || Date.now()) + r.interval * 86400000;
+        R[id] = r;
+        added++;
       }
     }
 
@@ -519,9 +609,8 @@
       });
     }
 
-    save();
+    if (added) { save(); _statCache = null; }
     // meta 只记录状态，不作为"跳过迁移"的依据
-    const prevMeta = readRaw(K.meta, {}) || {};
     writeRaw(K.meta, {
       schemaVersion: SCHEMA,
       updatedAt: Date.now(),
@@ -529,6 +618,19 @@
       lastMigrateAdded: added
     });
     return { added: added, merged: merged, total: Object.keys(R).length };
+  }
+
+  /**
+   * 单条记录解除孤儿标记（数据救援救回来之后调用）。
+   * 之前根本没有"取消孤儿"的入口，一次分片加载失败就会让一批题永久消失。
+   */
+  function clearOrphan(id) {
+    const r = get(id);
+    if (!r || !r.orphan) return false;
+    r.orphan = 0;
+    r.t = Date.now();
+    save(); _statCache = null;
+    return true;
   }
 
   /** 标记题库里找不到的记录（不删除） */
@@ -639,6 +741,7 @@
     SCHEMA: SCHEMA,
     K: K,
     load: load,
+    reload: reload,
     get: get,
     ensure: ensure,
     save: save,
@@ -646,6 +749,7 @@
     toggleMark: toggleMark,
     isMarked: isMarked,
     setMastered: setMastered,
+    rebuildFromHistory: rebuildFromHistory,
     isWrong: isWrong,
     isMarkedRec: isMarkedRec,
     isDue: isDue,
@@ -654,6 +758,7 @@
     list: list,
     migrateFromLegacy: migrateFromLegacy,
     markOrphans: markOrphans,
+    clearOrphan: clearOrphan,
     backup: backup,
     restore: restore,
     loadAlias: loadAlias,
