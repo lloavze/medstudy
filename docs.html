@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>讲解 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -38,10 +38,10 @@
   </div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
@@ -83,9 +83,14 @@
 
   async function run() {
     try {
-      const d = await SL.loadJSON('assets/data/docs.json');
-      DOCS = d.docs || [];
-      if (!DOCS.length) { $('list').innerHTML = SL.empty('还没有讲解文档', '', '📄'); return; }
+      let d = null;
+      // assets/data/docs.json 目前仓库里没有；404 时给一句人话，别整页报「加载失败」
+      try { d = await SL.loadJSON('assets/data/docs.json'); } catch (e) { d = null; }
+      DOCS = (d && d.docs) || [];
+      if (!DOCS.length) {
+        $('list').innerHTML = SL.empty('还没有讲解文档', '答疑讲解还在整理中，先把题库刷起来', '📄');
+        return;
+      }
       $('list').addEventListener('click', function (e) {
         const row = e.target.closest('.doc');
         if (row) show(row.dataset.id);
