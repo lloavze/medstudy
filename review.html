@@ -21,7 +21,7 @@
     <h1 class="page-title">今日复习</h1>
     <p class="page-sub">错题、收藏和 3 天以上没碰过的题，按优先级排好。答错的题会重新排到前面。</p>
     <div class="stat-row" id="stats"></div>
-  <div class="lost-tip" id="lostTip" hidden></div>
+    <div class="lost-tip" id="lostTip" style="display:none"></div>
   </div>
 
   <div class="toolbar">
@@ -156,15 +156,17 @@
     syncReasonButtons();
     render();
 
-    // ⑥ 孤儿提示
+    // ⑥ 孤儿提示（用 style.display 控制，不依赖 hidden 属性：
+    //    .lost-tip 自带 display:flex，会压掉浏览器的 [hidden]{display:none}）
     const tip = $('lostTip');
     if (tip) {
       if (st.orphan > 0) {
-        tip.hidden = false;
         tip.innerHTML = '有 <b>' + st.orphan + '</b> 条记录在当前题库里找不到对应题目（已保留，未删除）。' +
           '<a class="btn sm" href="rescue.html" style="margin-left:10px">去数据救援 →</a>';
+        tip.style.display = '';
       } else {
-        tip.hidden = true;
+        tip.innerHTML = '';
+        tip.style.display = 'none';
       }
     }
   }
