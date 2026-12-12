@@ -416,9 +416,16 @@
     }
     // ② 科目名
     await loadSubjectNames();
-    // ③ 老记录补 brief（必须在迁移之后）
+    // ③ 自动归科：把 v20 记错 bank 的历史记录挪回正确科目（只跑一次）
+    try {
+      const rh = await SL.autoRehome();
+      if (rh && !rh.skipped && (rh.moved || rh.unorphaned)) {
+        console.info('[wrong] 已归科 ' + rh.moved + ' 条，解除误标孤儿 ' + rh.unorphaned + ' 条');
+      }
+    } catch (e) { /* 拿不到索引就跳过，不影响下面 */ }
+    // ④ 老记录补 brief（必须在迁移与归科之后）
     await fillMissingBriefs();
-    // ④ 收集并渲染
+    // ⑤ 收集并渲染
     state.items = await collect();
     state.loading = false;
     render();
