@@ -735,6 +735,63 @@
     } catch (e) { return false; }
   }
 
+  /**
+   * 历史数据归科（一次性修复）。
+   *
+   * 背景：v20 的 quiz.html 把作答记录的 bank 硬编码成 'patho'，导致所有科目的
+   * 记录都被记到病理学名下。错题本/复习页拿 bank 去对应科目的章节分片里找题号，
+   * 找不到就标 orphan 永久隐藏 —— 这是"记录还在、错题本是空的"的根因。
+   *
+   * 这里按「题号 → 真实科目」索引把记录挪回正确的科目，并解除误标的 orphan。
+   * 只在本地跑一次，跑完写一个标记位；索引拿不到就静默跳过，绝不动数据。
+   *
+   * @param {Object} idToBank  { 题号: 科目slug }
+   * @returns {{moved:number, unorphaned:number, skipped:boolean}}
+   */
+  function rehomeBanks(idToBank) {
+    const done = readRaw('sl:v3:rehome', null);
+    if (done && done.at) return { moved: 0, unorphaned: 0, skipped: true };
+    if (!idToBank || !Object.keys(idToBank).length) {
+      return { moved: 0, unorphaned: 0, skipped: true };
+    }
+    const R = load();
+    let moved = 0, unorphaned = 0;
+    for (const id in R) {
+      const r = R[id];
+      const real = idToBank[id];
+      if (!real) continue;                       // 当前题库里没有这个题号，交给孤儿机制
+      if (r.bank !== real) { r.bank = real; moved++; }
+      // 误标成孤儿的（题在库里、只是 bank 错了）解掉
+      if (r.orphan) { r.orphan = 0; unorphaned++; }
+      r.t = Date.now();
+    }
+    // sl:ans / sl:mark / sl:known 这三张老表的分组键也一并纠正
+    ['sl:ans', 'sl:mark', 'sl:known'].forEach(function (key) {
+      const all = readRaw(key, null);
+      if (!all || typeof all !== 'object') return;
+      const next = {};
+      for (const oldBank in all) {
+        const bag = all[oldBank];
+        if (!bag) continue;
+        const ids = Array.isArray(bag) ? bag : Object.keys(bag);
+        ids.forEach(function (qid) {
+          const real = idToBank[qid] || oldBank;
+          if (Array.isArray(bag)) {
+            if (!next[real]) next[real] = [];
+            if (next[real].indexOf(qid) < 0) next[real].push(qid);
+          } else {
+            if (!next[real]) next[real] = {};
+            next[real][qid] = bag[qid];
+          }
+        });
+      }
+      writeRaw(key, next);
+    });
+    writeRaw('sl:v3:rehome', { at: Date.now(), moved: moved, unorphaned: unorphaned });
+    if (moved || unorphaned) { save(); _statCache = null; }
+    return { moved: moved, unorphaned: unorphaned, skipped: false };
+  }
+
   /* ================= 导出 ================= */
 
   SL.store3 = {
@@ -750,6 +807,7 @@
     isMarked: isMarked,
     setMastered: setMastered,
     rebuildFromHistory: rebuildFromHistory,
+    rehomeBanks: rehomeBanks,
     isWrong: isWrong,
     isMarkedRec: isMarkedRec,
     isDue: isDue,
