@@ -304,6 +304,8 @@
     EXAM.finished = false;
     EXAM.title = cfg.title || '模拟考试';
     EXAM.bank = cfg.bank || 'patho';
+    // 跨科目组卷：每题真正所属的科目（结算时按这个写记录，不能全塞一个 bank）
+    EXAM.bankOf = cfg.bankOf || null;
     EXAM.seed = seed;
     EXAM.weakChapter = weakKeys.length ? weakKeys[0] : null;
     EXAM.plan = { quota: quota, perBucket: r.perBucket, mode: cfg.mode };
@@ -324,6 +326,7 @@
       flags: EXAM.flags || {},
       optOrder: EXAM.optOrder || {},
       title: EXAM.title, bank: EXAM.bank, seed: EXAM.seed, plan: EXAM.plan,
+      bankOf: EXAM.bankOf || null,
       // 题目本体一起存：跳转后不依赖分片也能渲染（考试题可能不在当前分片里）
       questions: EXAM.ids.map(function (id) {
         const q = EXAM.qmap && EXAM.qmap[id];
@@ -350,6 +353,7 @@
     EXAM.flags = d.flags || {};
     EXAM.optOrder = d.optOrder || {};
     EXAM.title = d.title; EXAM.bank = d.bank; EXAM.seed = d.seed; EXAM.plan = d.plan;
+    EXAM.bankOf = d.bankOf || null;
     // 读回题目本体（考试题可能不在当前分片里）
     EXAM.qmap = {};
     (d.questions || []).forEach(function (q) { EXAM.qmap[q.id] = q; });
@@ -499,18 +503,34 @@
     });
 
     // 写入 sl:ans（带 mode:'exam'），学习记录页统一可见
+    // 同时写 store3：模考的错题以前不进错题本、也不进今日复习，
+    // 因为这里只碰了 sl:ans，v3 记录表要等用户去开错题本/复习页才被动补。
     try {
       const all = read('sl:ans', {});
-      if (!all[EXAM.bank]) all[EXAM.bank] = {};
+      const bankOf = function (qid) {
+        return (EXAM.bankOf && EXAM.bankOf[qid]) || EXAM.bank;
+      };
       items.forEach(function (it) {
         const q = qAtId(it.qid);
         if (!q) return;
-        const key = it.picked === undefined ? [] : [idxToKey(q, it.picked)];
-        const list = Array.isArray(all[EXAM.bank][it.qid]) ? all[EXAM.bank][it.qid] : [];
+        // 未作答的题不写记录：否则会变成一条"答错"拉低正确率、塞满错题本
+        if (it.picked === undefined) return;
+        const b = bankOf(it.qid);
+        if (!all[b]) all[b] = {};
+        const key = [idxToKey(q, it.picked)];
+        const list = Array.isArray(all[b][it.qid]) ? all[b][it.qid] : [];
         list.push({ picked: key, ok: it.ok, t: Date.now(), mode: 'exam' });
-        all[EXAM.bank][it.qid] = list;
+        all[b][it.qid] = list;
       });
       write('sl:ans', all);
+
+      if (window.SL && SL.store3) {
+        items.forEach(function (it) {
+          const q = qAtId(it.qid);
+          if (!q || it.picked === undefined) return;
+          SL.store3.recordAnswer(q, it.ok === true, bankOf(it.qid), Date.now());
+        });
+      }
     } catch (e) { /* 存储失败不影响交卷 */ }
 
     const log = read(K.LOG, []);
