@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>今日复习 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -44,10 +44,10 @@
   <div id="list"><div class="skel" style="height:160px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
@@ -147,7 +147,7 @@
     // ④ 取列表（纯内存操作）
     const type = REASON || 'all';
     const recs = S3.list({ type: type, bank: SCOPE || '' });
-    ALL = recs.map(recordToItem);
+    ALL = recs.map(recordToItem).filter(function (x) { return !!x.reason; });
 
     ORDER = ALL.slice();
     syncReasonButtons();
@@ -198,11 +198,12 @@
       const need = {};
       byBank[bank].forEach(function (r) { need[r.id] = r; });
       let remaining = byBank[bank].length;
+      let failedChapter = 0;      // 有章节没拉到 ≠ 题目不存在
 
       for (const ch of chapters) {
         if (remaining <= 0) break;
         let part = null;
-        try { part = await SL.loadChapter(bank, ch.key); } catch (e) { continue; }
+        try { part = await SL.loadChapter(bank, ch.key); } catch (e) { failedChapter++; continue; }
         const qs = (part && part.questions) || [];
         qs.forEach(function (q) {
           const r = need[q.id];
@@ -213,29 +214,37 @@
           }
         });
       }
-      // 这一科跑完还没找到的，标成 orphan
-      byBank[bank].forEach(function (r) {
-        if (!r.brief) { r.orphan = 1; orphaned++; }
-      });
+      // 只在全部章节都成功拉到时才判定孤儿，否则一次网络抖动会把整批题永久藏起来
+      if (!failedChapter) {
+        byBank[bank].forEach(function (r) {
+          if (!r.brief) { r.orphan = 1; orphaned++; }
+        });
+      } else {
+        console.warn('[review] ' + bank + ' 有 ' + failedChapter + ' 章加载失败，跳过孤儿判定');
+      }
     }
 
     if (filled || orphaned) {
       S3.save();
       console.info('[review] 补快照 ' + filled + ' 条，标记孤儿 ' + orphaned + ' 条');
-      ALL = S3.list({ type: REASON || 'all', bank: SCOPE || '' }).map(recordToItem);
+      ALL = S3.list({ type: REASON || 'all', bank: SCOPE || '' }).map(recordToItem)
+        .filter(function (x) { return !!x.reason; });
       ORDER = ALL.slice();
       render();
     }
     filling = false;
   }
 
-  /** 记录 → 展示用原因 */
+  /** 记录 → 展示用原因
+   *  之前最后一句是 `return 'due'`，把「没错、没收藏、也没到期」的题
+   *  也全贴上「该复习了」，导致分段数字比顶部 stat() 大。
+   *  现在只有真的到期才返回 due，其余返回 ''（列表里不出现）。 */
   function reasonOf(r) {
     const S3 = SL.store3;
     if (S3.isWrong(r)) return 'wrong';
     if (S3.isMarkedRec(r)) return 'marked';
     if (S3.isDue(r)) return 'due';
-    return 'due';
+    return '';
   }
 
   function filtered() {
@@ -250,11 +259,15 @@
     const list = filtered();
     // 统计一律取 store3.stat()，与侧栏、首页、题库页完全同源
     const st = SL.store3 ? SL.store3.stat() : { pending: 0, wrong: 0, marked: 0, due: 0 };
+    // 顶部四个数字必须和下面四个分段按钮对得上：
+    // pending 是「错题 ∪ 收藏 ∪ 到期」的并集，不能直接当成列表条数显示
+    const shown = SL.store3 ? SL.store3.stat() : st;
     $('stats').innerHTML =
       '<span class="stat-chip brand">待复习 <b>' + st.pending + '</b></span>' +
       '<span class="stat-chip" style="color:var(--bad)">错题 <b>' + st.wrong + '</b></span>' +
       '<span class="stat-chip">收藏 <b>' + st.marked + '</b></span>' +
-      '<span class="stat-chip">到期 <b>' + st.due + '</b></span>';
+      '<span class="stat-chip">到期 <b>' + st.due + '</b></span>' +
+      '<span class="stat-chip">当前列表 <b>' + list.length + '</b></span>';
 
     if (!list.length) {
       $('list').innerHTML = SL.empty('今天没有要复习的题', '去刷几道题，明天这里就有内容了', '✓');
