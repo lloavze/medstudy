@@ -754,6 +754,9 @@
     if (!idToBank || !Object.keys(idToBank).length) {
       return { moved: 0, unorphaned: 0, skipped: true };
     }
+    // 先丢内存缓存：保证读到的是 localStorage 里的最新数据，
+    // 而不是本页早先加载时缓存下来的旧快照。
+    reload();
     const R = load();
     let moved = 0, unorphaned = 0;
     for (const id in R) {
