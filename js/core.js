@@ -233,9 +233,43 @@
     if (SL._ready) return SL._ready;
     SL._ready = (async function () {
       try { await SL.migrateIds(); } catch (e) { /* ignore */ }
+      try { await SL.autoRehome(); } catch (e) { /* ignore */ }
       return true;
     })();
     return SL._ready;
+  };
+
+  /**
+   * 自动归科：修正 v20 把记录 bank 硬编码成 'patho' 留下的历史数据。
+   *
+   * 只在首次执行（localStorage 里没有 sl:v3:rehome 标记）时跑；
+   * 需要「题号 → 科目」索引，所以要拉一遍各科目分片（有缓存，之后再跑就快了）。
+   * 拿不到索引（离线/分片缺失）就静默跳过，绝不动用户数据。
+   */
+  SL._rehomeBusy = null;
+  SL.autoRehome = function () {
+    if (SL._rehomeBusy) return SL._rehomeBusy;
+    SL._rehomeBusy = (async function () {
+      const S3 = window.SL && SL.store3;
+      if (!S3 || !S3.rehomeBanks) return { skipped: true };
+      // 已经修过就不再重复拉题库
+      let flag = null;
+      try { flag = JSON.parse(localStorage.getItem('sl:v3:rehome') || 'null'); } catch (e) { flag = null; }
+      if (flag && flag.at) return { skipped: true };
+      // 没有历史记录就没必要跑
+      let hasData = false;
+      try {
+        hasData = !!(localStorage.getItem('sl:ans') || localStorage.getItem('sl:mark')
+                     || localStorage.getItem('sl:known') || localStorage.getItem(S3.K.rec));
+      } catch (e) { hasData = false; }
+      if (!hasData) return { skipped: true };
+
+      let idToBank = null;
+      try { idToBank = await SL.loadIdToBank(); } catch (e) { idToBank = null; }
+      if (!idToBank || !Object.keys(idToBank).length) return { skipped: true };
+      return S3.rehomeBanks(idToBank);
+    })();
+    return SL._rehomeBusy;
   };
 
   /**
