@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>科目 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -46,17 +46,17 @@
     <div class="skel" style="height:60px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
   SL.mountNav('bank');
-  const slug = SL.qs('slug', 'internal');
+  const slug = SL.qs('slug', '');   // 空值在 run() 里按 index.json 兜底
   const STATE = SL.qs('state', '');
-  let DATA = null, META = null;
+  let DATA = null, META = null, CUR = slug;   // CUR = 实际生效的科目 slug（可能由兜底改写）
 
   function chapterRow(c, i) {
     return '<div class="chap" data-ch="' + SL.esc(c.name) + '">' +
@@ -73,7 +73,7 @@
     let chs = META.chapters.slice();
     if (STATE === 'todo' || STATE === 'right' || STATE === 'wrong' || STATE === 'mark' || STATE === 'known') {
       // 按状态过滤题目后重新统计章节（分片模式才需要拉题目）
-      const ans = SL.store.ansOf(slug);
+      const ans = SL.store.ansOf(CUR);
       const cnt = {};
       const qs = DATA.questions || [];
       qs.forEach(function (q) {
@@ -82,8 +82,8 @@
         if (STATE === 'todo') keep = !(a && a.picked);
         else if (STATE === 'right') keep = !!(a && a.ok);
         else if (STATE === 'wrong') keep = !!(a && !a.ok);
-        else if (STATE === 'mark') keep = SL.store.has(SL.store.K.mark, slug, q.id);
-        else if (STATE === 'known') keep = SL.store.has(SL.store.K.known, slug, q.id);
+        else if (STATE === 'mark') keep = SL.store.has(SL.store.K.mark, CUR, q.id);
+        else if (STATE === 'known') keep = SL.store.has(SL.store.K.known, CUR, q.id);
         if (keep) cnt[q.chapter || '未分类'] = (cnt[q.chapter || '未分类'] || 0) + 1;
       });
       chs = Object.keys(cnt).map(function (k) { return { name: k, n: cnt[k] }; });
@@ -171,12 +171,19 @@
   async function run() {
     try {
       const idx = await SL.index();
-      META = idx.subjects.find(function (s) { return s.slug === slug; });
-      if (!META) throw new Error('找不到科目 ' + slug);
+      // 没带 slug 或带了个不存在的：退到第一个科目，别直接抛「找不到科目」
+      let cur = slug;
+      if (!cur || !(idx.subjects || []).some(function (s) { return s.slug === cur; })) {
+        cur = (idx.subjects[0] || {}).slug || '';
+      }
+      if (!cur) throw new Error('题库索引为空');
+      CUR = cur;                       // 实际生效的 slug，后续所有读写都用它
+      META = idx.subjects.find(function (s) { return s.slug === cur; });
+      if (!META) throw new Error('找不到科目 ' + cur);
       // 只有状态筛选才需要题目数据（科目 JSON 可能几 MB），按需加载
-      if (STATE) DATA = { questions: await SL.subjectQuestions(slug) };
+      if (STATE) DATA = { questions: await SL.subjectQuestions(cur) };
 
-      const st = SL.store.stats(slug, META.count);
+      const st = SL.store.stats(CUR, META.count);
       const pct = META.count ? Math.round(st.done * 100 / META.count) : 0;
       document.title = META.name + ' · 医学学习站';
       document.getElementById('crumbName').textContent = META.name;
@@ -190,7 +197,7 @@
         '<span class="stat-chip">进度 <b>' + pct + '%</b></span>';
 
       // 病理学：额外显示「病理识图」面板（识图题已并入本科目）
-      if (slug === 'patho') {
+      if (CUR === 'patho') {
         try { await renderPathoPanel(); } catch (e) { /* 面板失败不影响主流程 */ }
       }
 
@@ -199,7 +206,7 @@
         if (!row) return;
         const ch = row.dataset.ch;
         const p = new URLSearchParams();
-        p.set('slug', slug);
+        p.set('slug', CUR);
         p.set('ch', ch);
         if (STATE) p.set('state', STATE);
         location.href = 'quiz.html?' + p.toString();
@@ -207,12 +214,12 @@
 
       document.getElementById('btnAll').addEventListener('click', function () {
         const p = new URLSearchParams();
-        p.set('slug', slug);
+        p.set('slug', CUR);
         if (STATE) p.set('state', STATE);
         location.href = 'quiz.html?' + p.toString();
       });
       document.getElementById('btnWrong').addEventListener('click', function () {
-        location.href = 'quiz.html?slug=' + slug + '&state=wrong';
+        location.href = 'quiz.html?slug=' + CUR + '&state=wrong';
       });
 
       const seg = document.getElementById('segState');
@@ -222,7 +229,7 @@
       seg.addEventListener('click', function (e) {
         const b = e.target.closest('button');
         if (!b) return;
-        location.href = 'subject.html?slug=' + slug + (b.dataset.s ? '&state=' + b.dataset.s : '');
+        location.href = 'subject.html?slug=' + CUR + (b.dataset.s ? '&state=' + b.dataset.s : '');
       });
 
       render();
