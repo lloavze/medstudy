@@ -5,42 +5,42 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>错题本 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v20">
+<link rel="stylesheet" href="css/app.css?v=v21">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <style>
 .wb-sum{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 18px}
-.wb-card{flex:1 1 0;min-width:112px;background:var(--panel);border:1px solid var(--line);
+.wb-card{flex:1 1 0;min-width:112px;background:var(--surface);border:1px solid var(--line);
   border-radius:12px;padding:12px 14px}
 .wb-card b{display:block;font-size:20px;line-height:1.3;font-weight:700}
-.wb-card span{font-size:12px;color:var(--ink3)}
+.wb-card span{font-size:12px;color:var(--ink-3)}
 .wb-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
-.wb-chip{border:1px solid var(--line);background:var(--panel);color:var(--ink2);
+.wb-chip{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);
   padding:6px 13px;border-radius:99px;font-size:13px;cursor:pointer;transition:.15s;font-family:inherit}
 .wb-chip:hover{border-color:#c6d4e8}
 .wb-chip.on{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
-.wb-item{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+.wb-item{background:var(--surface);border:1px solid var(--line);border-radius:14px;
   padding:18px 20px;margin-bottom:12px}
-.wb-tag{display:inline-block;font-size:11.5px;color:var(--ink3);background:var(--bg);
+.wb-tag{display:inline-block;font-size:11.5px;color:var(--ink-3);background:var(--bg);
   border-radius:6px;padding:2px 8px;margin-right:6px}
 .wb-stem{font-size:15px;line-height:1.7;margin:8px 0 12px;font-weight:500}
 .wb-opt{display:flex;gap:8px;padding:5px 10px;border-radius:8px;font-size:14px;
   line-height:1.6;margin-bottom:3px}
-.wb-opt .k{flex:0 0 18px;font-weight:600;color:var(--ink3)}
+.wb-opt .k{flex:0 0 18px;font-weight:600;color:var(--ink-3)}
 .wb-opt.ok{background:var(--ok-soft);color:var(--ink)}
 .wb-opt.ok .k{color:var(--ok)}
 .wb-opt.bad{background:var(--bad-soft);color:var(--ink)}
 .wb-opt.bad .k{color:var(--bad)}
 .wb-exp{margin-top:10px;padding:10px 12px;background:var(--bg);border-radius:8px;
-  font-size:13.5px;line-height:1.7;color:var(--ink2)}
+  font-size:13.5px;line-height:1.7;color:var(--ink-2)}
 .wb-act{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
-.wb-btn{border:1px solid var(--line);background:var(--panel);color:var(--ink2);
+.wb-btn{border:1px solid var(--line);background:var(--surface);color:var(--ink-2);
   padding:5px 12px;border-radius:8px;font-size:13px;cursor:pointer;font-family:inherit}
 .wb-btn:hover{border-color:var(--accent);color:var(--accent)}
 .wb-btn.go{background:var(--accent);border-color:var(--accent);color:#fff}
 </style>
-<script src="js/shell.js?v=v20"></script>
+<script src="js/shell.js?v=v21"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -50,8 +50,8 @@
 
   <div class="page-head">
     <h1 class="page-title">错题本</h1>
-    <p class="page-sub" style="color:var(--ink3);font-size:13.5px;margin:6px 0 0">
-      这里汇总你所有科目答错的题。答对一次后会自动移出，也可以手动标记掌握。</p>
+    <p class="page-sub" style="color:var(--ink-3);font-size:13.5px;margin:6px 0 0">
+      这里汇总你所有科目答错的题。连续答对 3 次会自动移出，也可以手动标记掌握。</p>
   </div>
 
   <div class="wb-sum" id="sum"></div>
@@ -60,10 +60,10 @@
   <div id="list"></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v20"></script>
-<script src="js/core.js?v=v20"></script>
-<script src="js/store3.js?v=v20"></script>
-<script src="js/cloud-ai.js?v=v20"></script>
+<script src="js/vendor/panzoom.js?v=v21"></script>
+<script src="js/core.js?v=v21"></script>
+<script src="js/store3.js?v=v21"></script>
+<script src="js/cloud-ai.js?v=v21"></script>
 <script>
 (function () {
   'use strict';
@@ -115,10 +115,14 @@
           id: (S3.resolveId ? S3.resolveId(r.id) : r.id),
           stem: b.s || '(题目内容缺失)',
           chapter: b.c || '',
+          // type 字段必须带上：错题本靠它决定渲染选项还是解析
+          type: b.ty || 'mcq',
+          multiple: !!b.m,
           options: (b.o || []).map(function (o) { return { key: o.k, text: o.t }; }),
           answer: b.a || [],
           image: b.i || '',
-          multiple: !!b.m
+          explain: b.ex || '',
+          section: b.tk || ''
         },
         rec: { picked: [], ok: false, t: r.last || 0 },
         times: r.nw || 0,
@@ -166,11 +170,12 @@
       const need = {};
       byBank[bank].forEach(function (r) { need[r.id] = r; });
       let remaining = byBank[bank].length;
+      let failedChapter = 0;    // 有章节没拉到 ≠ 题目不存在
 
       for (const ch of chapters) {
         if (remaining <= 0) break;
         let part = null;
-        try { part = await SL.loadChapter(bank, ch.key); } catch (e) { continue; }
+        try { part = await SL.loadChapter(bank, ch.key); } catch (e) { failedChapter++; continue; }
         const qs = (part && part.questions) || [];
         qs.forEach(function (q) {
           const r = need[q.id];
@@ -181,9 +186,15 @@
           }
         });
       }
-      byBank[bank].forEach(function (r) {
-        if (!r.brief) { r.orphan = 1; orphaned++; }
-      });
+      // 只在「所有章节都成功拉到」时才敢判定孤儿。
+      // 少拉一章就把整批题永久标成孤儿藏起来，是错题本突然变空的主因。
+      if (!failedChapter) {
+        byBank[bank].forEach(function (r) {
+          if (!r.brief) { r.orphan = 1; orphaned++; }
+        });
+      } else {
+        console.warn('[wrong] ' + bank + ' 有 ' + failedChapter + ' 章加载失败，跳过孤儿判定');
+      }
     }
 
     if (filled || orphaned) S3.save();
@@ -283,12 +294,18 @@
     SL.toast('已导出 ' + ids.length + ' 道错题');
   }
 
-  /** 直接重做当前筛选的错题（跳到刷题页并带上题目 id） */
+  /** 直接重做当前筛选的错题（按科目分组，跨科目不再只带第一个科目的 id） */
   function redoFiltered() {
     var list = filtered();
     if (!list.length) { SL.toast('当前筛选没有题目'); return; }
-    var slug = list[0].slug;
-    var ids = list.map(function (it) { return it.q.id; }).join(',');
+    var byBank = {};
+    list.forEach(function (it) { (byBank[it.slug] = byBank[it.slug] || []).push(it.q.id); });
+    var banks = Object.keys(byBank);
+    if (banks.length > 1) {
+      SL.toast('选中了 ' + banks.length + ' 个科目，先进入第一个：' + (SUBJ_CACHE[banks[0]] || banks[0]));
+    }
+    var slug = banks[0];
+    var ids = byBank[slug].join(',');
     location.href = 'quiz.html?slug=' + encodeURIComponent(slug) + '&wrongIds=' + encodeURIComponent(ids);
   }
 
@@ -305,7 +322,10 @@
     h += '</div>';
     h += '<div class="wb-stem">' + esc(q.stem) + '</div>';
 
-    if (q.type === 'mcq' && q.options && q.options.length) {
+    // 只要有选项就渲染（单选/多选/识图题一视同仁）。
+    // 以前写的是 q.type === 'mcq'，而错题本的 q 根本没有 type 字段，
+    // 结果错题本永远只显示题干 + 答案行，看不到任何选项。
+    if (q.options && q.options.length) {
       q.options.forEach(function (o) {
         var cls = '';
         if (ans.indexOf(o.key) >= 0) cls = 'ok';
@@ -363,13 +383,26 @@
         var id = b.closest('.wb-item').dataset.id;
         var it = state.items.filter(function (x) { return x.q.id === id; })[0];
         if (!it) return;
-        var all = readAns();
-        if (all[it.slug] && all[it.slug][id]) {
-          all[it.slug][id].ok = true;      // 视为已掌握，移出错题本
-          writeAns(all);
+        // 必须走 store3：sl:ans 的值是数组，往数组对象上挂 .ok 会被序列化丢掉，
+        // 以前这一步是彻底的空操作 —— 点了没反应，刷新后错题还在。
+        var S3 = SL.store3;
+        if (S3 && S3.setMastered) {
+          S3.setMastered(id, true);
+        } else {
+          // 兜底：把最后一条判分记录改成答对
+          var all = readAns();
+          if (all[it.slug] && all[it.slug][id]) {
+            var list = Array.isArray(all[it.slug][id]) ? all[it.slug][id] : [all[it.slug][id]];
+            for (var i = list.length - 1; i >= 0; i--) {
+              if (list[i] && typeof list[i].ok === 'boolean') { list[i].ok = true; break; }
+            }
+            all[it.slug][id] = list;
+            writeAns(all);
+          }
         }
         state.items = state.items.filter(function (x) { return x.q.id !== id; });
         render();
+        SL.toast('已标记掌握');
       };
     });
   }
