@@ -510,16 +510,26 @@
       quota[b.key] = Math.min(want || b.questions.length, b.questions.length);
     });
     const title = buckets.length === 1 ? buckets[0].label : (buckets.length + ' 个章节组合');
+    // 跨科目组卷时不能只记一个 bank，否则卷里的题会全被算到同一个科目名下。
+    // bankOf 记录每题真正所属的科目，bank 只作为兜底。
+    const slugsInPaper = Object.keys(buckets.reduce(function (m, b) {
+      if (b.slug) m[b.slug] = 1; return m;
+    }, {}));
+    BANK = slugsInPaper.length === 1 ? slugsInPaper[0] : (CUR_SLUG || BANK);
+    const bankOf = {};
+    buckets.forEach(function (b) {
+      (b.questions || []).forEach(function (q) { if (q && q.id) bankOf[q.id] = b.slug || BANK; });
+    });
     const ok = SLMock.start({
       buckets: buckets, quota: quota, mode: MODE,
       count: info.total, minutes: MINUTES, title: title,
-      bank: BANK, weakBoost: WEAK, preferImg: true
+      bank: BANK, bankOf: bankOf, weakBoost: WEAK, preferImg: true
     });
     if (!ok) {
       if (btn) { btn.disabled = false; btn.textContent = '预览试卷 →'; }
       return;
     }
-    location.href = 'quiz.html?slug=' + encodeURIComponent(BANK) + '&exam=1';
+    location.href = 'quiz.html?slug=' + encodeURIComponent(slugsInPaper[0] || BANK) + '&exam=1';
   }
 
   /** total/equal 模式下用 +/- 调整某章题量：改成手动配额 */
@@ -552,6 +562,11 @@
 
   async function init() {
     if (!$('pp-tree')) return;
+    // 从 URL 带入科目（quiz.html / subject.html 跳过来时会带 ?slug=）
+    try {
+      const q0 = new URLSearchParams(location.search).get('slug');
+      if (q0) BANK = q0 === 'pathoimg' ? 'patho' : q0;
+    } catch (e) { /* ignore */ }
     try {
       bind();
     } catch (e) {
@@ -566,9 +581,10 @@
       return;
     }
     render();
-    // 默认选中病理学（render 之后按钮才存在）
+    // 默认选中当前科目（render 之后按钮才存在）；找不到就用第一个
     setTimeout(function () {
-      const b = document.querySelector('.pp-subj[data-slug="patho"]') ||
+      const b = document.querySelector('.pp-subj[data-slug="' + BANK + '"]') ||
+                document.querySelector('.pp-subj[data-slug="patho"]') ||
                 document.querySelector('.pp-subj');
       if (b) b.click();
     }, 30);
