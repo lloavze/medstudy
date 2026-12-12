@@ -91,10 +91,34 @@
     if (Array.isArray(rec)) return rec.filter(function (r) { return r && typeof r === 'object'; });
     return [rec];
   }
-  /** 取最后一次作答（兼容旧代码的 a[qid].picked / a[qid].ok） */
+  /** 取"展示用"的最后一条记录（兼容旧代码的 a[qid].picked / a[qid].ok）
+   *  规则：从后往前找第一条「带 picked 或带布尔 ok」的记录 —— 那就是用户看到的那个状态
+   *  （含「看答案」的 picked:['-']）。多选的 _sel 中间态没有 picked/ok，不会被当成作答。 */
   function latest(rec) {
     const list = toList(rec);
-    return list.length ? list[list.length - 1] : {};
+    let shown = null, sel = null;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i];
+      if (!r) continue;
+      if (!shown && ((Array.isArray(r.picked) && r.picked.length) ||
+                     r.ok === true || r.ok === false)) shown = r;
+      if (!sel && Array.isArray(r._sel)) sel = r._sel;
+      if (shown && sel) break;
+    }
+    const out = shown ? Object.assign({}, shown) : {};
+    if (sel && !(out.picked && out.picked.length)) out._sel = sel;
+    return out;
+  }
+
+  /** 最后一次「真正判分」的记录（true/false）；没有返回 null。
+   *  统计口径一律用它，不能直接取数组最后一条（多选勾选、看答案都会混进来）。 */
+  function lastGraded(rec) {
+    const list = toList(rec);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const r = list[i];
+      if (r && (r.ok === true || r.ok === false)) return r;
+    }
+    return null;
   }
 
   /**
@@ -278,6 +302,12 @@
       const all = read(K.ans);
       if (!all[bank]) all[bank] = {};
       const list = toList(all[bank][qid]);
+      // 判分落库时把同题的「勾选中间态」清掉，不然历史里会一直留着 _sel 垃圾条目
+      if (rec && (rec.ok === true || rec.ok === false)) {
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i] && Array.isArray(list[i]._sel)) list.splice(i, 1);
+        }
+      }
       list.push(rec);
       all[bank][qid] = list;
       write(K.ans, all);
@@ -297,12 +327,29 @@
           }
           // ③ 兜底：只用 id（brief 之后再补）
           if (!q) q = { id: qid };
-          SL.store3.recordAnswer(q, rec.ok === true, bank, rec.t);
+          SL.store3.recordAnswer(q, rec.ok === true ? true : (rec.ok === false ? false : null),
+                                 bank, rec.t);
         }
       } catch (e) { /* ignore */ }
 
       touchStreak();
       return rec;
+    },
+
+    /**
+     * 多选勾选中间态：只写 sl:ans 的 _sel，不进 v3、不算作答、不触发错题判定。
+     * 以前 pick() 直接调 saveAns 存 _sel，等于每勾一次就记一次答错。
+     */
+    saveSel(bank, qid, sel) {
+      const all = read(K.ans);
+      if (!all[bank]) all[bank] = {};
+      const list = toList(all[bank][qid]).filter(function (r) {
+        return r && (r.ok === true || r.ok === false);   // 丢掉旧版残留的 _sel 条目
+      });
+      if (sel && sel.length) list.push({ _sel: sel });
+      if (list.length) all[bank][qid] = list; else delete all[bank][qid];
+      write(K.ans, all);
+      return sel;
     },
 
     /** 某题错误次数（历史里 ok===false 的条数） */
@@ -311,27 +358,66 @@
       return h.filter(function (r) { return r.ok === false; }).length;
     },
 
-    /** 科目进度：{done, right, wrong, total}（按最后一次作答算） */
+    /** 科目进度：{done, right, wrong, total}
+     *  口径（与 store3.stat 完全一致）：
+     *    done  = 有作答痕迹的题数（判过分，或填空/简答点过「看答案」）
+     *    right = 最近一次判分答对
+     *    wrong = 最近一次判分答错
+     *  多选题的勾选中间态（只有 _sel、没有 ok）不算作答。 */
     stats(bank, total) {
-      const a = SL.store.ansOf(bank);
+      const h = SL.store.historyOf(bank);
       let done = 0, right = 0, wrong = 0;
-      for (const id in a) {
+      for (const id in h) {
+        const list = h[id] || [];
+        let touched = false, last = null;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const r = list[i];
+          if (!r) continue;
+          if (!touched && ((Array.isArray(r.picked) && r.picked.length) ||
+                           r.ok === true || r.ok === false)) touched = true;
+          if (!last && (r.ok === true || r.ok === false)) last = r;
+          if (touched && last) break;
+        }
+        if (!touched) continue;
         done++;
-        if (a[id].ok === true) right++;
-        else if (a[id].ok === false) wrong++;
+        if (last && last.ok === true) right++;
+        else if (last && last.ok === false) wrong++;
+      }
+      // 「错题」统一走 store3 的口径（错过且没掌握），
+      // 否则题库页的错题 chip 会和侧栏/错题本对不上。
+      const S3 = window.SL && SL.store3;
+      if (S3) {
+        const b = S3.stat().byBank[bank];
+        wrong = b ? b.wrong : 0;
       }
       return { done: done, right: right, wrong: wrong, total: total || done };
     },
 
-    /** 全站进度 */
+    /** 全站进度（与 store3.stat 同口径） */
     global() {
+      const S3 = window.SL && SL.store3;
+      if (S3) {
+        const st = S3.stat();
+        return { done: st.done, right: st.right, wrong: st.answered - st.right,
+                 acc: st.lastAccuracy };
+      }
       const all = read(K.ans);
       let done = 0, right = 0;
       for (const b in all) {
         for (const id in all[b]) {
-          const r = latest(all[b][id]);
+          const list = toList(all[b][id]);
+          let touched = false, last = null;
+          for (let i = list.length - 1; i >= 0; i--) {
+            const r = list[i];
+            if (!r) continue;
+            if (!touched && ((Array.isArray(r.picked) && r.picked.length) ||
+                             r.ok === true || r.ok === false)) touched = true;
+            if (!last && (r.ok === true || r.ok === false)) last = r;
+            if (touched && last) break;
+          }
+          if (!touched) continue;
           done++;
-          if (r.ok) right++;
+          if (last && last.ok === true) right++;
         }
       }
       return { done: done, right: right, wrong: done - right,
@@ -380,9 +466,11 @@
     reset() {
       // 清全部学习记录（含 v3 记录表），但**保留备份**
       const keys = [K.ans, K.mark, K.known, K.last, K.read, K.note, K.examLog, K.streak,
-                    'sl:v3:rec', 'sl:v3:meta', 'sl:ev'];
+                    'sl:v3:rec', 'sl:v3:meta', 'sl:ev', 'sl:imported'];
       keys.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+      // 必须让 store3 丢掉内存缓存，否则下一次 save() 会把旧记录整份写回去
       try { if (window.SL && SL.store3) SL.store3.reload(); } catch (e) {}
+      try { window.dispatchEvent(new CustomEvent('sl:store-change')); } catch (e) {}
     }
   };
 
@@ -541,15 +629,16 @@
   };
 
   SL.store.reviewQueue = undefined;
-  /** 全站错题数（最后一次作答为错的题） */
+  /** 全站错题数（最近一次判分作答为错的题；与 store3.stat().wrong 对齐） */
   SL.store.wrongCount = function () {
+    const S3 = window.SL && SL.store3;
+    if (S3) return S3.stat().wrong;
     const all = read(K.ans) || {};
     let n = 0;
     for (const b in all) {
       const rec = all[b] || {};
       for (const id in rec) {
-        const h = toList(rec[id]);
-        const last = h[h.length - 1];
+        const last = lastGraded(rec[id]);
         if (last && last.ok === false) n++;
       }
     }
@@ -580,9 +669,9 @@
     const wrongList = [];
     (questions || []).forEach(function (q) {
       const h = hist[q.id] || [];
-      const last = h[h.length - 1];
+      const last = lastGraded(h);          // 不能取数组最后一条（多选勾选/看答案会混进来）
       if (last && last.ok === false) {
-        wrongList.push({ q: q, times: h.filter(function (r) { return r.ok === false; }).length });
+        wrongList.push({ q: q, times: h.filter(function (r) { return r && r.ok === false; }).length });
       }
     });
     wrongList.sort(function (a, b) { return b.times - a.times; });
@@ -596,9 +685,10 @@
     // ③ 到期（≥gapDays 没做过）
     (questions || []).forEach(function (q) {
       const h = hist[q.id] || [];
-      const last = h[h.length - 1];
-      if (!last || !last.t) return;
-      if (now - last.t >= gapDays * 864e5) push(q, 'due');
+      let lastT = 0;
+      h.forEach(function (r) { if (r && r.t && r.t > lastT) lastT = r.t; });
+      if (!lastT) return;
+      if (now - lastT >= gapDays * 864e5) push(q, 'due');
     });
 
     return { list: picked.slice(0, limit), reason: reason, total: picked.length };
@@ -1435,6 +1525,7 @@
     this.onChange = cfg.onChange;
     this.filter = { chapter: '', kind: '', state: '', kw: '', src: '', ids: [] };
     this.eliminated = {};   // { qid: [key] }  被排除的选项
+    this._selMap = {};      // { qid: [key] }  多选题当前勾选（内存态，不落库）
     this.page = 0;
     this._bind();
   };
@@ -1458,9 +1549,10 @@
       }
       if (f.state) {
         const a = ans[q.id];
-        if (f.state === 'todo' && a && a.picked) return false;
-        if (f.state === 'right' && !(a && a.ok)) return false;
-        if (f.state === 'wrong' && !(a && !a.ok)) return false;
+        const answered = !!(a && Array.isArray(a.picked) && a.picked.length);
+        if (f.state === 'todo' && answered) return false;
+        if (f.state === 'right' && !(a && a.ok === true)) return false;
+        if (f.state === 'wrong' && !(a && a.ok === false)) return false;
         if (f.state === 'mark' && !SL.store.has(K.mark, self.bank, q.id)) return false;
         if (f.state === 'known' && !SL.store.has(K.known, self.bank, q.id)) return false;
       }
@@ -1480,7 +1572,14 @@
     return this.list;
   };
 
-  SL.Quiz.prototype.rec = function (q) { return SL.store.ansOf(this.bank)[q.id] || {}; };
+  SL.Quiz.prototype.rec = function (q) {
+    const r = SL.store.ansOf(this.bank)[q.id] || {};
+    // 多选的勾选态优先用内存里的最新值（避免把 _sel 回写数据库）
+    if (this._selMap && this._selMap[q.id]) {
+      r._sel = this._selMap[q.id].slice();
+    }
+    return r;
+  };
 
   SL.Quiz.prototype.pick = function (q, idx) {
     const opt = (q.options || [])[idx];
@@ -1497,7 +1596,9 @@
       const i = cur.indexOf(key);
       if (i < 0) cur.push(key); else cur.splice(i, 1);
       cur.sort();
-      SL.store.saveAns(this.bank, q.id, Object.assign({}, r, { _sel: cur }));
+      // 只改勾选态，不写判分记录（saveSel 不会进 v3、不算答错）
+      SL.store.saveSel(this.bank, q.id, cur);
+      this._selMap[q.id] = cur;
       this.render();
       return;
     }
@@ -1525,22 +1626,41 @@
     this.render();
   };
 
-  /** 撤销上一次作答（弹掉最后一次记录，回到未作答状态） */
+  /** 撤销上一次作答（弹掉最后一次判分记录，回到未作答状态）
+   *  必须连 v3 记录表一起回滚，否则错题本/复习页还留着这条记录。 */
   SL.Quiz.prototype.undo = function (q) {
     const hist = SL.store.historyOf(this.bank)[q.id];
     if (!hist || !hist.length) { SL.toast('这题还没有作答记录'); return false; }
     const all = SL.store.get(K.ans, {});
+    let popped = null;
     if (all[this.bank] && all[this.bank][q.id]) {
-      all[this.bank][q.id].pop();
-      if (!all[this.bank][q.id].length) delete all[this.bank][q.id];
+      const list = all[this.bank][q.id];
+      // 弹掉最后一条判分记录；残留的 _sel 一并清掉
+      for (let i = list.length - 1; i >= 0; i--) {
+        const r = list[i];
+        if (r && (r.ok === true || r.ok === false)) { popped = list.splice(i, 1)[0]; break; }
+      }
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (list[i] && list[i]._sel) list.splice(i, 1);
+      }
+      if (!list.length) delete all[this.bank][q.id];
       SL.store.set(K.ans, all);
     }
+    // 回滚 v3：按剩余历史重建这条记录
+    try {
+      if (window.SL && SL.store3) {
+        const left = (SL.store.get(K.ans, {})[this.bank] || {})[q.id] || [];
+        SL.store3.rebuildFromHistory(q, this.bank, left);
+      }
+    } catch (e) { /* ignore */ }
+    this._selMap[q.id] = null;
     this.render();
     if (this.onChange) this.onChange(q, null);
     return true;
   };
 
   SL.Quiz.prototype.reveal = function (q) {
+    // 「看答案」不是一次判分作答：ok 传 null，只记浏览，不拉低正确率、不进错题本
     const rec = { picked: ['-'], ok: null, t: Date.now() };
     SL.store.saveAns(this.bank, q.id, rec);
     this.render();
@@ -1549,7 +1669,7 @@
 
   SL.Quiz.prototype.submit = function (q, picked) {
     const r = this.rec(q);
-    picked = picked || r._sel || [];
+    picked = picked || r._sel || this._selMap[q.id] || [];
     if (!picked.length) { SL.toast('请先选择选项'); return; }
     const ans = (q.answer || []).slice().sort();
     const got = picked.slice().sort();
@@ -1557,6 +1677,7 @@
     if (ans.length) ok = ans.join('') === got.join('');
     const rec = { picked: got, ok: ok, t: Date.now() };
     SL.store.saveAns(this.bank, q.id, rec);
+    this._selMap[q.id] = null;
     this.render();
     if (this.onChange) this.onChange(q, rec);
     if (ok === true) SL.toast('✓ 正确');
