@@ -12,7 +12,7 @@
    ================================================================== */
 'use strict';
 
-var CACHE = 'medstudy-v22';
+var CACHE = 'medstudy-v23';
 
 /* 首屏必需（一次装好，之后秒开） */
 var CORE = [
@@ -126,7 +126,30 @@ self.addEventListener('fetch', function (e) {
     return;
   }
 
-  // ④ JS/CSS/字体：缓存优先 + 后台更新
+  // ④ JS/CSS/字体：网络优先，失败才回缓存
+  //
+  //  原来是「缓存优先 + 后台更新」——上线新版本后，访问过的浏览器
+  //  会一直用缓存里的旧脚本，新版代码要等下一次访问才生效。
+  //  这次就因为 sw.js 与 js/*.js 一起改，导致已装 SW 的浏览器里
+  //  ai-window.js 还是旧的（window.SLAI 是 undefined）。
+  //  脚本和样式必须网络优先，离线时再用缓存兜底。
+  var isCode = /\.(js|css|woff2?|ttf|otf)$/i.test(url.pathname);
+  if (isCode) {
+    e.respondWith(
+      fetch(req).then(function (res) {
+        if (res && res.ok) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        }
+        return res;
+      }).catch(function () {
+        return caches.match(req).then(function (hit) { return hit || Response.error(); });
+      })
+    );
+    return;
+  }
+
+  // ⑤ 其余静态资源：缓存优先 + 后台更新
   e.respondWith(
     caches.match(req).then(function (hit) {
       var net = fetch(req).then(function (res) {

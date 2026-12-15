@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>搜索 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v22">
+<link rel="stylesheet" href="css/app.css?v=v23">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v22"></script>
+<script src="js/shell.js?v=v23"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -31,11 +31,11 @@
     <p class="empty-s">会同时检索题库与教材全文</p></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v22"></script>
-<script src="js/core.js?v=v22"></script>
-<script src="js/kbsearch.js?v=v22"></script>
-<script src="js/store3.js?v=v22"></script>
-<script src="js/cloud-ai.js?v=v22"></script>
+<script src="js/vendor/panzoom.js?v=v23"></script>
+<script src="js/core.js?v=v23"></script>
+<script src="js/kbsearch.js?v=v23"></script>
+<script src="js/store3.js?v=v23"></script>
+<script src="js/cloud-ai.js?v=v23"></script>
 <script>
 (function () {
   'use strict';
@@ -63,18 +63,28 @@
       const idx = await SL.index();
       const low = kw.toLowerCase();
 
-      /* ---------- 两路并行：题库（逐科目扫）+ 教材（倒排索引） ---------- */
+      /* ---------- 两路并行：题库（按科目限量扫）+ 教材（倒排索引） ---------- */
       const kbTask = (window.SLKb
         ? SLKb.search(kw, { k: 30 }).catch(function () { return []; })
         : Promise.resolve([]));
 
-      /* 题库：按科目扫，命中就停在前 200 条 */
+      /* 题库：逐个科目拉全量会下载 9000+ 题、十几 MB，
+         线上实测拖到 40 秒。改成：
+           · 每个科目只扫它的分片，命中 200 条就停
+           · 单科目超时就放弃（不让一个大学科卡住整页）
+           · 科目之间串行但带超时，整体封顶 ~12 秒
+         教材那一路才是主结果，题库命中只是补充。 */
       const qHits = [];
-      let done = 0;
+      let done = 0, scannedAll = false;
+      const DEADLINE = Date.now() + 12000;
       for (const s of idx.subjects) {
+        if (Date.now() > DEADLINE || qHits.length >= 200) break;
         try {
-          const d = { questions: await SL.subjectQuestions(s.slug) };
-          for (const q of d.questions) {
+          const d = { questions: await Promise.race([
+            SL.subjectQuestions(s.slug),
+            new Promise(function (res) { setTimeout(function () { res([]); }, 4000); })
+          ]) };
+          for (const q of (d.questions || [])) {
             const t = (q.stem || '') + ' ' + (q.options || []).map(function (o) { return o.text; }).join(' ');
             if (t.toLowerCase().indexOf(low) >= 0) {
               qHits.push({ s: s, q: q });
@@ -83,15 +93,16 @@
           }
         } catch (e) { /* 单科失败不影响整体 */ }
         done++;
-        if (qHits.length >= 200) break;
       }
+      scannedAll = done >= idx.subjects.length;
 
       const kbHits = await kbTask;
 
       $('stats').innerHTML =
-        '<span class="stat-chip brand">题目命中 <b>' + qHits.length + '</b></span>' +
         '<span class="stat-chip brand">教材页命中 <b>' + kbHits.length + '</b></span>' +
-        '<span class="stat-chip">已扫科目 <b>' + done + ' / ' + idx.subjects.length + '</b></span>';
+        '<span class="stat-chip brand">题目命中 <b>' + qHits.length + '</b></span>' +
+        '<span class="stat-chip">已扫科目 <b>' + done + ' / ' + idx.subjects.length + '</b>' +
+          (scannedAll ? '' : '（已够用，提前收工）') + '</span>';
 
       if (!qHits.length && !kbHits.length) {
         $('res').innerHTML = SL.empty('没有找到「' + SL.esc(kw) + '」',
@@ -168,6 +179,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v22"></script>
+<script src="js/ai-window.js?v=v23"></script>
 </body>
 </html>

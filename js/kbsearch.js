@@ -22,7 +22,7 @@
   var BASE = 'assets/data/search/';
   // 索引格式一变，浏览器缓存里的旧分片就会解出乱码（曾把命中数算成 20/7）。
   // 所有索引请求都带版本号；重建索引后必须同步改这里。
-  var VER = '20261215b';
+  var VER = '20261215c';
 
   var state = {
     meta: null,
@@ -126,6 +126,29 @@
 
   /* ---------------- 装载 ---------------- */
 
+  var BOOK_DIR = 'assets/data/books/';
+  var bookCache = {};     // { slug: Promise<{page: paras[]}> }
+
+  /** 取某本书里某一页的正文摘要（只在命中后才拉，省掉 meta 里的 54 万字符） */
+  function pageLead(slug, page) {
+    if (!bookCache[slug]) {
+      bookCache[slug] = loadJSON(BOOK_DIR + slug + '.json').then(function (d) {
+        var m = {};
+        (d.content || []).forEach(function (p) {
+          m[p.page] = (p.paras || []).join('');
+        });
+        return m;
+      }).catch(function () {
+        delete bookCache[slug];
+        return {};
+      });
+    }
+    return bookCache[slug].then(function (m) {
+      var t = m[page] || '';
+      return t.slice(0, 60);
+    });
+  }
+
   function loadJSON(url) {
     var sep = url.indexOf('?') >= 0 ? '&' : '?';
     return fetch(url + sep + 'v=' + VER, { cache: 'force-cache' }).then(function (r) {
@@ -140,8 +163,11 @@
     state.loading = loadJSON(BASE + 'meta.json').then(function (m) {
       state.meta = m;
       // 页表：slug / 书名 / 页码 / 摘要 / 页字节数（BM25 长度归一化用）
+      /* 页表是 [slug, 页码, 页字节数]；书名走 m.names 字典（31 条，0.9KB） */
+      state.names = m.names || {};
       state.pages = m.pages.map(function (p) {
-        return { slug: p[0], name: p[1], page: p[2], lead: p[3], len: p[4] || 800 };
+        return { slug: p[0], name: state.names[p[0]] || p[0],
+                 page: p[1], len: p[2] || 800 };
       });
       var sum = 0;
       state.pages.forEach(function (p) { sum += p.len; });
@@ -250,7 +276,7 @@
           var pg2 = state.pages[+p];
           if (!pg2) continue;
           out.push({
-            slug: pg2.slug, name: pg2.name, page: pg2.page, lead: pg2.lead,
+            slug: pg2.slug, name: pg2.name, page: pg2.page,
             // 覆盖率是硬门槛：命中的 gram 越全越靠前
             score: score[p] * Math.pow(cnt / grams.length, 2),
             hits: cnt, tf: tfSum[p], grams: hitGrams[p]
@@ -265,6 +291,18 @@
           perBook[s] = (perBook[s] || 0) + 1;
           if (perBook[s] > (opt.perBook || 3)) continue;
           final.push(out[i]);
+        }
+
+        // 摘要按需补：只对这 k 条结果去书里取那一页，最多拉 3 本书
+        if (!opt.noLead && final.length) {
+          var want = {};
+          final.forEach(function (x) { want[x.slug] = 1; });
+          return Promise.all(final.map(function (x) {
+            return pageLead(x.slug, x.page).then(function (t) {
+              x.lead = t;
+              return x;
+            });
+          }));
         }
         return final;
       });
