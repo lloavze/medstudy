@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v38">
-<link rel="stylesheet" href="css/v28.css?v=v38">
-<link rel="stylesheet" href="css/v29-patho.css?v=v38">
-<link rel="stylesheet" href="css/v30.css?v=v38">
+<link rel="stylesheet" href="css/app.css?v=v39">
+<link rel="stylesheet" href="css/v28.css?v=v39">
+<link rel="stylesheet" href="css/v29-patho.css?v=v39">
+<link rel="stylesheet" href="css/v30.css?v=v39">
+<link rel="stylesheet" href="css/v31.css?v=v39">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v38"></script>
+<script src="js/shell.js?v=v39"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -23,185 +24,183 @@
     <div class="skel" style="height:220px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v38"></script>
-<script src="js/vendor/qrcode.js?v=v38"></script>
-<script src="js/core.js?v=v38"></script>
-<script src="js/kbsearch.js?v=v38"></script>
-<script src="js/store3.js?v=v38"></script>
-<script src="js/cloud-ai.js?v=v38"></script>
-<script src="js/qr-card.js?v=v38"></script>
+<script src="js/vendor/panzoom.js?v=v39"></script>
+<script src="js/vendor/qrcode.js?v=v39"></script>
+<script src="js/core.js?v=v39"></script>
+<script src="js/kbsearch.js?v=v39"></script>
+<script src="js/store3.js?v=v39"></script>
+<script src="js/cloud-ai.js?v=v39"></script>
+<script src="js/qr-card.js?v=v39"></script>
 <script>
+/* ==================================================================
+   首页 = 指挥台
+   ==================================================================
+   结构（自上而下）：
+     ① 两块入口：继续上次 / 错题
+     ② 科目长表：一行一科，横线分隔，无卡片
+
+   三条硬规则：
+     · 0% 不显示。没碰过的科目：不画进度条、不写「N 题待刷」。
+       这是工具，不是打卡 App。
+     · 没有任何「今日已刷 X 题」类判词。你不知道今天做了多少也
+       完全不影响用它。
+     · 科目表按「有进度 → 待复习量」排序，把 18 行压到实际在用的
+       6 行左右；没碰过的沉底，但不隐藏（第一次来的人需要看得见）。
+   ================================================================== */
 (function () {
   'use strict';
   SL.mountNav('home');
   const boot = document.getElementById('boot');
   const main = document.querySelector('main');
 
-  const ICON = {
-    '局部解剖学': '局', '系统解剖学': '系', '组织学与胚胎学': '胚', '生理学': '生',
-    '生物化学与分子生物学': '化', '细胞生物学': '胞', '病原生物学': '微', '病理学': '病',
-    '病理生理学': '病', '药理学': '药', '诊断学': '诊', '内科学': '内', '外科学': '外',
-    '妇产科学': '妇', '儿科学': '儿', '神经病学': '神', '传染病学': '传', '急诊医学': '急',
-    '麻醉学': '麻', '眼科学': '眼', '耳鼻咽喉科学': '耳', '皮肤与性病学': '皮',
-    '精神病学': '精', '肿瘤学': '肿', '影像医学': '影', '全科医学': '全', '临床综合': '综'
-  };
-  SL.ICON = ICON;
+  function esc(s) { return SL.esc(s); }
+  function pct(done, total) { return total ? Math.round(done * 100 / total) : 0; }
 
-  function subjCard(s) {
-    const st = SL.store.stats(s.slug, s.count);
-    const pct = s.count ? Math.round(st.done * 100 / s.count) : 0;
-    // 病理学含识图题，加角标提示
-    const isPatho = s.slug === 'patho';
-    return '<a class="subj" href="subject.html?slug=' + s.slug + '">' +
-      '<div class="subj-top"><div class="subj-ico">' + (ICON[s.name] || s.name.charAt(0)) + '</div>' +
-      '<div style="min-width:0"><p class="subj-name">' + SL.esc(s.name) + '</p>' +
-      '<p class="subj-meta">' + s.chapters.length + ' 章 · ' + SL.fmt(s.count) + ' 题</p></div></div>' +
-      '<div class="subj-chips">' +
-      (isPatho ? '<span class="chip" style="color:var(--brand);border-color:#cfe5ea">含 376 道识图题</span>' : '') +
-      (st.done ? '<span class="chip">正确率 <b>' + Math.round(st.right * 100 / st.done) + '%</b></span>' : '') +
-      '</div>' +
-      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="prog-t"><span>' + pct + '% 完成</span><span>' + (s.count - st.done) + ' 题待刷</span></div>' +
+  /* ---------- ① 两块入口 ---------- */
+  function cmdCards(idx, last, g) {
+    const S3 = window.SL.store3;
+    let stat = null;
+    try { stat = S3 ? S3.stat() : null; } catch (e) {}
+
+    /* --- 继续上次 --- */
+    let cont;
+    if (last && last.slug) {
+      const s = idx.subjects.find(function (x) { return x.slug === last.slug; });
+      const st = s ? SL.store.stats(s.slug, s.count) : { done: 0 };
+      const p = s ? pct(st.done, s.count) : 0;
+      cont = '<a class="p31-card" href="' + esc(last.href) + '">' +
+        '<div class="p31-k">继续上次</div>' +
+        '<h2 class="p31-t">' + esc(s ? s.name : (last.title || '上次的位置')) + '</h2>' +
+        '<p class="p31-d">' + (last.chapter
+          ? '停在「' + esc(last.chapter) + '」'
+          : '从上次停下的地方接着看') + '</p>' +
+        '<span class="p31-go">接着刷' + arrow() + '</span>' +
+        (st.done ? '<div class="p31-bar"><span class="track"><i style="width:' + p + '%"></i></span>' +
+          '<span>' + st.done + ' / ' + s.count + '</span></div>' : '') +
+        '</a>';
+    } else {
+      const first = idx.subjects[0];
+      cont = '<a class="p31-card" href="subject.html?slug=' + encodeURIComponent(first.slug) + '">' +
+        '<div class="p31-k">还没有记录</div>' +
+        '<h2 class="p31-t">从' + esc(first.name) + '开始</h2>' +
+        '<p class="p31-empty">题库按科目与章节整理，真题排在每一科最前。' +
+        '随便挑一科进去，做到哪算哪，下次回来会接着这里。</p>' +
+        '<span class="p31-go">打开' + esc(first.name) + arrow() + '</span>' +
+        '</a>';
+    }
+
+    /* --- 错题 --- */
+    const wrongN = stat ? stat.wrong : 0;
+    const dueN = stat ? stat.due : 0;
+    let revD, revT;
+    if (wrongN) {
+      revT = '错题 ' + wrongN + ' 道';
+      revD = dueN ? ('其中 ' + dueN + ' 道已到复习期') : '按错误次数从多到少排';
+    } else {
+      revT = '错题';
+      revD = '做错过的题会自动收进来，标为熟悉后移出';
+    }
+    const rev = '<a class="p31-card is-review" href="' + (wrongN ? 'wrong.html' : 'wrong.html') + '">' +
+      '<div class="p31-k">回炉</div>' +
+      '<h2 class="p31-t">' + esc(revT) + '</h2>' +
+      '<p class="' + (wrongN ? 'p31-d' : 'p31-empty') + '">' + esc(revD) + '</p>' +
+      '<span class="p31-go">' + (wrongN ? '重做错题' : '看看错题本') + arrow() + '</span>' +
+      (wrongN ? '<div class="p31-bar is-review"><span class="track"><i style="width:' +
+        Math.min(100, Math.round(wrongN * 100 / Math.max(1, wrongN + (stat.right || 0)))) + '%"></i></span>' +
+        '<span>' + wrongN + ' 道</span></div>' : '') +
       '</a>';
-  }
-  SL.subjCard = subjCard;
 
-  /** 有学习痕迹的科目（三轨：作答 + 收藏 + 熟悉；不依赖新 API，防旧缓存报错） */
-  function activeBanksSafe() {
-    try {
-      if (SL.store.activeBanks) return SL.store.activeBanks();
-    } catch (e) { /* 回退 */ }
-    const set = {};
-    [SL.store.K.ans, SL.store.K.mark, SL.store.K.known].forEach(function (k) {
-      const all = SL.store.get(k, {}) || {};
-      for (const b in all) {
-        const v = all[b];
-        if (Array.isArray(v) ? v.length : Object.keys(v || {}).length) set[b] = 1;
-      }
+    return '<div class="p31-cmd">' + cont + rev + '</div>';
+  }
+  function arrow() {
+    return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+      'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
+      'style="flex:none"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+  }
+
+  /* ---------- ② 科目长表 ---------- */
+  function subjectRows(idx) {
+    const S3 = window.SL.store3;
+    let byBank = {};
+    try { if (S3) byBank = S3.stat().byBank || {}; } catch (e) {}
+
+    const rows = idx.subjects.map(function (s) {
+      const st = SL.store.stats(s.slug, s.count);
+      const b = byBank[s.slug] || {};
+      const p = pct(st.done, s.count);
+      return {
+        s: s, done: st.done, right: st.right, pct: p,
+        wrong: b.wrong || 0, due: b.due || 0,
+        touched: st.done > 0
+      };
     });
-    return Object.keys(set);
+
+    // 排序：有进度优先 → 待复习多优先 → 题库原序
+    rows.forEach(function (r, i) { r._i = i; });
+    rows.sort(function (a, b) {
+      if (a.touched !== b.touched) return a.touched ? -1 : 1;
+      const ad = (a.due || 0) + (a.wrong || 0);
+      const bd = (b.due || 0) + (b.wrong || 0);
+      if (ad !== bd) return bd - ad;
+      return a._i - b._i;
+    });
+
+    const out = rows.map(function (r, i) {
+      // 0% 的科目：三列里只留「章 · 题」，另两列空着
+      // 二列信息：有进度给正确率，没进度给「章 · 题」的中性总量。
+      // 注意这里放的是题量总数，不是「还剩多少」——后者是判词。
+      const meta = r.touched
+        ? ('正确率 ' + Math.round(r.right * 100 / Math.max(1, r.done)) + '%')
+        : (r.s.chapters.length + ' 章 · ' + SL.fmt(r.s.count) + ' 题');
+      const prog = r.touched
+        ? '<span class="p31-prog"><span class="track"><i style="width:' + r.pct + '%"></i></span>' +
+          '<span>' + r.pct + '%</span></span>'
+        : '<span class="p31-prog"></span>';
+      return '<a class="p31-row" href="subject.html?slug=' + encodeURIComponent(r.s.slug) + '">' +
+        '<span class="p31-no">' + (i + 1) + '</span>' +
+        '<span class="p31-name">' + esc(r.s.name) +
+          (r.wrong ? '<span class="p31-flag" title="有错题"></span>' : '') + '</span>' +
+        '<span class="p31-meta">' + esc(meta) + '</span>' +
+        prog +
+        '<span class="p31-arrow">' + arrow() + '</span>' +
+        '</a>';
+    }).join('');
+
+    return '<ul class="p31-list">' + out + '</ul>';
   }
 
-  /** 汇总全站今日复习队列（统一走 store3，口径与复习页一致） */
-  async function buildReviewQueue(idx) {
-    const S3 = SL.store3;
-    if (!S3) return { list: [], reason: { wrong: 0, marked: 0, due: 0 }, total: 0 };
-    // 每次都跑迁移（幂等）
-    S3.autoBackupOnce();
-    try { S3.migrateFromLegacy(null); } catch (e) {}
-    const st = S3.stat();
-    return {
-      list: [],
-      reason: { wrong: st.wrong, marked: st.marked, due: st.due },
-      total: st.pending || (st.wrong + st.marked + st.due)
-    };
+  function groupSections(idx) {
+    // 按组分段：每段一个纸感标题 + 一张长表
+    const groups = {};
+    const order = [];
+    idx.subjects.forEach(function (s) {
+      if (!groups[s.group]) { groups[s.group] = []; order.push(s.group); }
+      groups[s.group].push(s);
+    });
+    let html = '';
+    order.forEach(function (gname) {
+      const list = groups[gname];
+      const sub = { subjects: list };
+      html += '<div class="p31-head"><h2>' + esc(gname) + '</h2>' +
+        '<span class="cnt">' + list.length + ' 科 · ' + SL.fmt(list.reduce(function (a, x) { return a + x.count; }, 0)) + ' 题</span>' +
+        '<span class="sp"></span><a href="bank.html">全部科目</a></div>' +
+        subjectRows(sub);
+    });
+    return html;
   }
-  SL.buildReviewQueue = buildReviewQueue;
 
   async function run() {
     try {
-      const [idx, bidx, sch] = await Promise.all([SL.index(), SL.booksIndex(), SL.school()]);
-      const g = SL.store.global();
+      const idx = await SL.index();
       const last = SL.store.last();
-      // idx.total 已经是全部科目的题量之和（含 patho）；
-      // 以前写成 idx.total + idx.patho，把已并入病理学的 816 道识图题算了两遍。
-      const totalQ = idx.total;
-      const totalSchool = idx.subjects.reduce(function (a, x) { return a + (x.school || 0); }, 0);
-      // 「开始学习」兜底链接不能写死 slug（题库里没有 internal 这个科目）
-      const firstSlug = (idx.subjects[0] && idx.subjects[0].slug) || 'anat-reg';
-
-      /* 继续学习主卡 */
-      let hero;
-      if (last && last.slug) {
-        const s = idx.subjects.find(function (x) { return x.slug === last.slug; });
-        const st = s ? SL.store.stats(s.slug, s.count) : { done: 0, right: 0 };
-        const pct = s && s.count ? Math.round(st.done * 100 / s.count) : 0;
-        hero = '<section class="hero"><div class="hero-top"><div class="hero-main">' +
-          '<div class="hero-eyebrow">继续学习</div>' +
-          '<h2 class="hero-title">' + SL.esc(s ? s.name : last.title) + '</h2>' +
-          '<p class="hero-desc">' + (last.chapter ? '上次停在「' + SL.esc(last.chapter) + '」' : '从上次的位置接着刷') +
-          '　·　已刷 ' + st.done + ' / ' + (s ? s.count : '?') + ' 题</p></div>' +
-          '<a class="hero-cta" href="' + SL.esc(last.href) + '">继续刷题 →</a></div>' +
-          '<div class="hero-bar"><div class="hero-bar-top"><span>本科目进度</span><span>' + pct + '%</span></div>' +
-          '<div class="bar"><i style="width:' + pct + '%"></i></div></div></section>';
-      } else {
-        const pctAll = totalQ ? Math.round(g.done * 100 / totalQ) : 0;
-        hero = '<section class="hero"><div class="hero-top"><div class="hero-main">' +
-          '<div class="hero-eyebrow">开始学习</div>' +
-          '<h2 class="hero-title">从内科学开始</h2>' +
-          '<p class="hero-desc">题库按科目与章节整理，真题排在前面；右下角的小窗可以随时问 AI，也能翻错题本。</p></div>' +
-          '<a class="hero-cta" href="subject.html?slug=' + encodeURIComponent(firstSlug) + '">进入科目 →</a></div>' +
-          '<div class="hero-bar"><div class="hero-bar-top"><span>全站进度</span><span>' + pctAll + '%</span></div>' +
-          '<div class="bar"><i style="width:' + pctAll + '%"></i></div></div></section>';
-      }
-
-      /* 今日复习队列：先不阻塞渲染，等主内容画完再异步补上
-         （原来 await 在渲染前，首页要等所有科目分片下完才出现 → 很慢） */
-      let reviewCard = '';
-      const fillReview = function () {
-        buildReviewQueue(idx).then(function (rq) {
-          if (!rq || !rq.total) return;
-          const box = document.getElementById('reviewSlot');
-          if (!box) return;
-          box.innerHTML = '<section class="hero hero-review">' +
-            '<div class="hero-top"><div class="hero-main">' +
-              '<div class="hero-eyebrow">今日复习</div>' +
-              '<h2 class="hero-title">' + rq.total + ' 道题等着你</h2>' +
-              '<p class="hero-desc">错题 ' + rq.reason.wrong + ' 道 · 收藏 ' + rq.reason.marked +
-                ' 道 · 到期 ' + rq.reason.due + ' 道</p></div>' +
-              '<a class="hero-cta" href="review.html">开始复习 →</a></div>' +
-          '</section>';
-        }).catch(function () {});
-      };
-
-      /* 指标卡 */
-      const metrics = '<div class="metrics">' +
-        '<div class="metric"><div class="metric-k">题库总量</div>' +
-        '<div class="metric-v">' + SL.fmt(totalQ) + '</div>' +
-        '<div class="metric-s">' + idx.subjects.length + ' 个科目 · ' + idx.patho + ' 道识图题</div></div>' +
-        '<div class="metric"><div class="metric-k">真题考点</div>' +
-        '<div class="metric-v">' + SL.fmt(totalSchool) + '</div>' +
-        '<div class="metric-s">学海整理 · 排在各科最前</div></div>' +
-        '<div class="metric"><div class="metric-k">已刷题数</div><div class="metric-v">' + SL.fmt(g.done) + '</div>' +
-        '<div class="metric-s">' + (totalQ ? (100 - Math.round(g.done * 100 / totalQ)) : 100) + '% 尚未开始</div></div>' +
-        '<div class="metric"><div class="metric-k">正确率</div><div class="metric-v">' + (g.done ? g.acc + '%' : '—') + '</div>' +
-        '<div class="metric-s">' + (g.done ? '答对 ' + g.right + ' / 答错 ' + g.wrong : '还没有作答记录') + '</div></div>' +
-        '<div class="metric"><div class="metric-k">教材手册</div><div class="metric-v">' + bidx.books.length + '</div>' +
-        '<div class="metric-s">' + SL.fmt(Math.round(bidx.totalChars / 10000)) + ' 万字人卫教材</div></div>' +
-        '</div>';
-
-      /* 三大板块入口 */
-      const portals = '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>学习板块</h2></div>' +
-        '<div class="subj-grid">' +
-        '<a class="subj" href="bank.html"><div class="subj-top"><div class="subj-ico">题</div>' +
-        '<div><p class="subj-name">题库</p><p class="subj-meta">' + idx.subjects.length + ' 科目 · ' + SL.fmt(idx.total) + ' 题</p></div></div>' +
-        '<div class="subj-chips"><span class="chip">按科目 / 章节刷</span><span class="chip">真题考点 <b>' + SL.fmt(totalSchool) + '</b></span><span class="chip">收藏与错题</span></div>' +
-        '<div class="prog"><i style="width:' + (idx.total ? Math.round(g.done * 100 / idx.total) : 0) + '%"></i></div>' +
-        '<div class="prog-t"><span>进入题库</span><span>→</span></div></a>' +
-        '<a class="subj" href="books.html"><div class="subj-top"><div class="subj-ico" style="background:linear-gradient(135deg,#1d5b3f,#3d9a6c)">书</div>' +
-        '<div><p class="subj-name">教材手册</p><p class="subj-meta">' + bidx.books.length + ' 本 · ' + SL.fmt(Math.round(bidx.totalChars / 10000)) + ' 万字</p></div></div>' +
-        '<div class="subj-chips"><span class="chip">人卫教材</span><span class="chip">全文搜索</span><span class="chip">页码导航</span></div>' +
-        '<div class="prog"><i style="width:0%"></i></div>' +
-        '<div class="prog-t"><span>打开书架</span><span>→</span></div></a>' +
-        // 病理识图已并入病理学，不再单列入口卡（病理学卡片里带「含识图题」角标）
-        '</div>';
-
-      /* 分组科目 */
-      const groups = {};
-      idx.subjects.forEach(function (s) { (groups[s.group] = groups[s.group] || []).push(s); });
-      let secs = '';
-      Object.keys(groups).forEach(function (gname) {
-        const list = groups[gname];
-        const n = list.reduce(function (a, s) { return a + s.count; }, 0);
-        secs += '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(gname) +
-          '<span class="sec-count">' + list.length + ' 科 · ' + SL.fmt(n) + ' 题</span></h2>' +
-          '<a class="sec-more" href="bank.html">全部科目 →</a></div>' +
-          '<div class="subj-grid">' + list.map(subjCard).join('') + '</div>';
-      });
+      const g = SL.store.global();
+      const S3 = window.SL.store3;
+      // 迁移（幂等），让 store3 的统计可用
+      if (S3) { try { S3.autoBackupOnce(); S3.migrateFromLegacy(null); } catch (e) {} }
 
       boot.remove();
-      main.insertAdjacentHTML('beforeend', '<div id="reviewSlot"></div>' + hero + metrics + portals + secs);
-      fillReview();
+      main.insertAdjacentHTML('beforeend',
+        cmdCards(idx, last, g) + groupSections(idx));
     } catch (e) {
       boot.innerHTML = SL.fail(e);
     }
@@ -218,7 +217,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v38"></script>
-<script src="js/v30.js?v=v38"></script>
+<script src="js/ai-window.js?v=v39"></script>
+<script src="js/v30.js?v=v39"></script>
+<script src="js/v31.js?v=v39"></script>
+<script src="js/v31-snapshot.js?v=v39"></script>
 </body>
 </html>

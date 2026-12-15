@@ -1,0 +1,571 @@
+/* ==================================================================
+   医学学习站 · v31 视觉与架构
+   ==================================================================
+   这一版做的是「信息架构 + 纸感视觉」，不是又一次换皮：
+
+     1. 首页从「18 张卡片墙」改成「两块入口 + 一张科目长表」。
+        理由：按科目找入口是一学期做一次的动作，不该占据每天打开
+        的第一屏；而「继续上次」「错题」是每天都要用的。
+     2. 列表类版面取消卡片容器，改用横线与留白分隔（纸感）。
+        理由：卡片本质是「把东西框起来」，框多了就是一堆白盒子；
+        真正需要边界的是交互元素（按钮、输入框），不是条目。
+     3. 0% 一律不显示。没碰过的科目不画进度条、不写「N 题待刷」。
+        理由：这是个工具，不是打卡 App。「100% 尚未开始」是判词，
+        不是信息。
+     4. 深色模式只覆盖读数页（首页/题库/科目/答题/复习/错题/记录），
+        资料页（教材/讲解/识图）强制保持浅色 —— 病理切片是白底
+        显微图，整页压黑会在图片周围形成刺眼反差。
+
+   配色沿用墨青 #0d5a68（站点识别色），但降低对比度、加大行距、
+   用横线代替卡片，向「带索引的解剖图谱」靠，而不是常见教育 SaaS。
+   ================================================================== */
+
+/* ============ 一、纸感令牌 ============ */
+html {
+  --p-paper: #f7f6f3;      /* 纸底：不是纯白，带一点暖 */
+  --p-paper-2: #fbfaf8;
+  --p-ink: #1c2b31;
+  --p-ink-2: #41545c;
+  --p-ink-3: #6d8088;
+  --p-ink-4: #9aa8ad;
+  --p-rule: #dcd9d2;       /* 纸上的横线：偏暖灰，不是蓝灰 */
+  --p-rule-soft: #eae7e0;
+  --p-accent: #0d5a68;
+  --p-accent-soft: #e8f1f3;
+  --p-measure: 76ch;       /* 正文行长上限 */
+}
+
+html body {
+  background: var(--p-paper);
+  color: var(--p-ink);
+  font-size: 15px;
+  line-height: 1.68;
+}
+
+/* 读数页统一背景（资料页由 body[data-page] 排除） */
+html body:not([data-lite]) { background: var(--p-paper); }
+
+/* ============ 二、首页：指挥台 ============ */
+.p31-cmd {
+  display: grid;
+  grid-template-columns: 1.15fr .85fr;
+  gap: 14px;
+  margin-bottom: 8px;
+}
+@media (max-width: 860px) { .p31-cmd { grid-template-columns: 1fr; gap: 10px; } }
+
+/* 两张入口卡：保留容器感，但去掉重投影，用左侧色条定调 */
+.p31-card {
+  position: relative;
+  display: block;
+  padding: 22px 24px 20px;
+  background: var(--p-paper-2);
+  border: 1px solid var(--p-rule);
+  border-radius: 3px;
+  overflow: hidden;
+  transition: border-color .15s, background .15s, transform .15s cubic-bezier(.2,.8,.3,1);
+}
+.p31-card:hover {
+  border-color: #b9cdd2;
+  background: #fff;
+  transform: translateY(-1px);
+}
+.p31-card:focus-visible { outline: 2px solid var(--p-accent); outline-offset: 2px; }
+
+/* 左侧 3px 色条：不靠渐变，靠一条实线定调 */
+.p31-card::before {
+  content: '';
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--p-accent);
+}
+.p31-card.is-review::before { background: #b07510; }
+
+.p31-k {
+  font-size: 11.5px;
+  letter-spacing: 1.6px;
+  color: var(--p-ink-4);
+  margin-bottom: 10px;
+}
+.p31-t {
+  font-family: Georgia, "Songti SC", "SimSun", serif;
+  font-size: 24px;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -.3px;
+  color: var(--p-ink);
+  margin: 0 0 8px;
+}
+.p31-d {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--p-ink-3);
+  margin: 0 0 16px;
+  max-width: 34ch;
+}
+.p31-go {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--p-accent);
+  padding-bottom: 2px;
+  border-bottom: 1px solid rgba(13, 90, 104, .35);
+  transition: border-color .15s, gap .15s;
+}
+.p31-card:hover .p31-go { border-color: var(--p-accent); gap: 10px; }
+
+/* 进度条：只在有进度时出现，0% 完全不渲染（由 JS 控制不输出节点） */
+.p31-bar {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--p-ink-4);
+}
+.p31-bar .track {
+  flex: 1;
+  height: 3px;
+  background: var(--p-rule-soft);
+  position: relative;
+}
+.p31-bar .track > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--p-accent);
+  transition: width .4s cubic-bezier(.2,.8,.3,1);
+}
+.p31-bar.is-review .track > i { background: #b07510; }
+
+/* 空状态：没有「继续上次」时不显示假进度，只给一句引导 */
+.p31-empty {
+  font-size: 13px;
+  color: var(--p-ink-3);
+  line-height: 1.7;
+  margin: 0 0 16px;
+  padding-left: 12px;
+  border-left: 2px solid var(--p-rule);
+}
+
+/* ============ 三、科目长表（去卡片） ============ */
+.p31-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 34px 0 0;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--p-rule);
+  /* AI 悬浮球固定右下 22px + 54px，宽屏时会给最右侧的「全部科目」
+     链接让出位置；窄屏悬浮球更靠边，不需要这段留白。 */
+  padding-right: 62px;
+}
+@media (max-width: 820px) { .p31-head { padding-right: 0; } }
+.p31-head h2 {
+  font-family: Georgia, "Songti SC", "SimSun", serif;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -.1px;
+  margin: 0;
+  color: var(--p-ink);
+}
+.p31-head .cnt {
+  font-size: 12px;
+  color: var(--p-ink-4);
+}
+.p31-head .sp { flex: 1; }
+.p31-head a {
+  font-size: 12.5px;
+  color: var(--p-accent);
+  padding: 3px 0;
+  border-bottom: 1px solid transparent;
+}
+.p31-head a:hover { border-color: rgba(13, 90, 104, .4); }
+
+/* 一行一科：不用卡片，靠横线分隔 */
+.p31-list { margin: 0; padding: 0; list-style: none; }
+.p31-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 96px 132px 14px;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 4px 11px 0;
+  border-bottom: 1px solid var(--p-rule-soft);
+  color: var(--p-ink);
+  transition: background .13s, padding-left .13s;
+}
+.p31-row:hover {
+  background: rgba(255, 255, 255, .72);
+  padding-left: 8px;
+}
+.p31-row:focus-visible { outline: 2px solid var(--p-accent); outline-offset: -2px; }
+
+/* 序号用罗马式轻字重，不用彩色方块图标 */
+.p31-no {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--p-ink-4);
+  text-align: right;
+  font-weight: 400;
+}
+.p31-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -.1px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.p31-meta {
+  font-size: 12px;
+  color: var(--p-ink-4);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+/* 进度：无进度时整格留空，连虚线刻度都不画 —— 不画就是「没碰过」 */
+.p31-prog {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+  color: var(--p-ink-3);
+  font-variant-numeric: tabular-nums;
+  justify-content: flex-end;
+}
+.p31-prog .track {
+  width: 78px;
+  height: 3px;
+  background: var(--p-rule-soft);
+  position: relative;
+  flex: none;
+}
+.p31-prog .track > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--p-accent);
+}
+.p31-arrow {
+  color: var(--p-ink-4);
+  opacity: 0;
+  transition: opacity .13s, transform .13s;
+  text-align: center;
+}
+.p31-row:hover .p31-arrow { opacity: 1; transform: translateX(2px); }
+
+/* 有错题的科目：右侧加一个小标记，不用彩色胶囊 */
+.p31-flag {
+  display: inline-block;
+  width: 5px; height: 5px;
+  border-radius: 50%;
+  background: #b07510;
+  margin-left: 7px;
+  vertical-align: 2px;
+}
+
+@media (max-width: 820px) {
+  .p31-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 12px 0;
+  }
+  .p31-row .p31-prog { grid-column: 2 / -1; justify-content: flex-start; margin-top: 4px; }
+  .p31-row .p31-arrow { display: none; }
+  .p31-meta { font-size: 11.5px; }
+  .p31-prog .track { width: 60px; }
+}
+
+/* ============ 四、覆盖 v30 在新版面上的旧规则 ============ */
+html body .sec-head, html body .metrics { display: none; }
+
+/* ============ 四·补、外壳配色统一（关键） ============
+   shell.js 把侧栏背景写死成 --rail:#f0f5fc（冷青灰）与白顶栏，
+   这套冷色是上一版「蓝白 SaaS」的遗留。新版底色改成暖纸 #f7f6f3 后，
+   侧栏那层冷青会跟纸底打架，看起来像两块拼在一起的界面。
+   这里把外壳拉回同一套令牌：浅色用暖灰、深色用深灰。 */
+html body .sh-side {
+  background: #f1efea;
+  border-right-color: #dcd9d2;
+}
+html body .sh-context {
+  background: rgba(247, 246, 243, .93);
+  border-bottom-color: #dcd9d2;
+}
+html body .sh-crumb b { color: #1c2b31; }
+html body .sh-crumb { color: #6d8088; }
+html body .sh-brand-text b { color: #1c2b31; }
+html body .sh-brand-text span { color: #9aa8ad; }
+html body .sh-link { color: #41545c; }
+html body .sh-link:hover { background: rgba(13, 90, 104, .07); color: #0d5a68; }
+html body .sh-link.active { background: rgba(13, 90, 104, .10); color: #0d5a68; }
+html body .sh-brand-mark { background: #0d5a68; }
+html body .sh-note { color: #9aa8ad; }
+
+html[data-theme="dark"] body .sh-side {
+  background-color: #11161a;
+  border-right-color: #2b3336;
+}
+html[data-theme="dark"] body .sh-context {
+  background: rgba(20, 24, 26, .93);
+  border-bottom-color: #2b3336;
+}
+html[data-theme="dark"] body .sh-crumb b { color: #e6eaec; }
+html[data-theme="dark"] body .sh-crumb { color: #8b9aa1; }
+html[data-theme="dark"] body .sh-brand-text b { color: #e6eaec; }
+html[data-theme="dark"] body .sh-brand-text span { color: #6d7c83; }
+html[data-theme="dark"] body .sh-link { color: #b9c4c9; }
+html[data-theme="dark"] body .sh-link:hover { background: rgba(111, 195, 212, .12); color: #6fc3d4; }
+html[data-theme="dark"] body .sh-link.active { background: rgba(111, 195, 212, .16); color: #8ad3e1; }
+html[data-theme="dark"] body .sh-toggle { color: #8b9aa1; }
+html[data-theme="dark"] body .sh-toggle:hover { background: rgba(111, 195, 212, .12); border-color: #2b3336; color: #6fc3d4; }
+html[data-theme="dark"] body .sh-note { color: #6d7c83; }
+html[data-theme="dark"] body .sh-theme { color: #8b9aa1; }
+html[data-theme="dark"] body .sh-theme:hover { background: rgba(111, 195, 212, .12); color: #6fc3d4; }
+
+/* 顶栏搜索框在浅色下也应偏暖，与纸底一致 */
+html body .nav-search {
+  background: #fbfaf8;
+  border-color: #dcd9d2;
+}
+html[data-theme="dark"] body .nav-search {
+  background: #1d2325;
+  border-color: #2b3336;
+}
+html[data-theme="dark"] body .nav-search input { color: #e6eaec; }
+html[data-theme="dark"] body .nav-search kbd {
+  background: #232a2d;
+  border-color: #2b3336;
+  color: #6d7c83;
+}
+
+/* ============ 五、深色模式（只覆盖读数页） ============ */
+html[data-theme="dark"] {
+  --p-paper: #14181a;
+  --p-paper-2: #191e20;
+  --p-ink: #e6eaec;
+  --p-ink-2: #b9c4c9;
+  --p-ink-3: #8b9aa1;
+  --p-ink-4: #6d7c83;
+  --p-rule: #2b3336;
+  --p-rule-soft: #232a2d;
+  --p-accent: #6fc3d4;
+  --p-accent-soft: #1d2a2e;
+  --brand: #6fc3d4;
+  --brand-2: #8ad3e1;
+  --brand-3: #a5e0ea;
+  --brand-soft: #1d2a2e;
+  --brand-soft-2: #202a2d;
+  --ink: #e6eaec;
+  --ink-2: #b9c4c9;
+  --ink-3: #8b9aa1;
+  --ink-4: #6d7c83;
+  --line: #2b3336;
+  --line-2: #232a2d;
+  --bg: #14181a;
+  --surface: #191e20;
+  --surface-2: #1d2325;
+  --accent: #d99a3e;
+  --accent-soft: #33291a;
+  --ok: #5fbf8a;
+  --ok-soft: #1b2c24;
+  --bad: #e8877f;
+  --bad-soft: #33201e;
+}
+
+html[data-theme="dark"] body { background: var(--p-paper); color: var(--p-ink); }
+
+/* 卡片、工具条、输入框在深色下的边界全靠 1px 线，不需要阴影 */
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .toolbar,
+html[data-theme="dark"] .q,
+html[data-theme="dark"] .chap,
+html[data-theme="dark"] .metric,
+html[data-theme="dark"] .subj,
+html[data-theme="dark"] .set-panel,
+html[data-theme="dark"] .opt,
+html[data-theme="dark"] .tb-input,
+html[data-theme="dark"] .tb-select,
+html[data-theme="dark"] .btn {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--p-ink);
+  box-shadow: none;
+}
+html[data-theme="dark"] .opt:hover:not(.locked) { background: #202a2d; }
+html[data-theme="dark"] .opt.sel { background: #1d2a2e; border-color: var(--brand-3); }
+html[data-theme="dark"] .opt.right { background: #1b2c24; border-color: #3a6b52; }
+html[data-theme="dark"] .opt.wrong { background: #33201e; border-color: #7a423d; }
+html[data-theme="dark"] .q-no { background: #1d2a2e; color: var(--brand-3); }
+html[data-theme="dark"] .q-tag { background: #202a2d; border-color: #2b3336; color: var(--ink-3); }
+html[data-theme="dark"] .btn.primary { background: #2c7f90; border-color: #2c7f90; color: #f2fbfd; }
+html[data-theme="dark"] .btn.primary:hover { background: #35919f; }
+html[data-theme="dark"] .skel {
+  background: linear-gradient(100deg, #1d2325 0%, #242b2e 42%, #1d2325 78%);
+}
+html[data-theme="dark"] .p31-card { background: var(--p-paper-2); }
+html[data-theme="dark"] .p31-card:hover { background: #1d2325; }
+html[data-theme="dark"] .p31-row:hover { background: rgba(255, 255, 255, .035); }
+/* 识图/教材里的白底图片容器在深色下给一层中性衬底，避免白框刺眼 */
+html[data-theme="dark"] .fig-stage { background: #20262a; }
+
+/* 答题页的吸顶栏 / 底部操作条：app.css 把背景写死成 rgba(255,255,255,.94)，
+   深色下会变成一条刺眼白带，且把标题文字压没。这里必须显式覆盖。 */
+html[data-theme="dark"] body .quiz-head {
+  background: rgba(20, 24, 26, .95);
+  border-bottom-color: #2b3336;
+}
+html[data-theme="dark"] body .dock {
+  background: rgba(20, 24, 26, .97);
+  box-shadow: 0 -1px 0 #2b3336;
+}
+html[data-theme="dark"] body .dock-btn {
+  background: #20272a;
+  border-color: #2f383c;
+  color: #cfd9dd;
+}
+html[data-theme="dark"] body .dock-btn:hover { background: #262e31; border-color: #3d484c; }
+html[data-theme="dark"] body .dock-btn.on {
+  background: #33291a;
+  border-color: #6b552f;
+  color: #d99a3e;
+}
+html[data-theme="dark"] body .dock-btn.known.on {
+  background: #1b2c24;
+  border-color: #3a6b52;
+  color: #5fbf8a;
+}
+/* 主按钮：深色下 --brand 被改成浅青（为了让链接文字够亮），
+   但它同时是主按钮的背景色，必须单独指回深一档的青，
+   否则白字压在浅青上几乎读不出来。 */
+html[data-theme="dark"] body .dock-btn.main {
+  background: #2c7f90;
+  border-color: #2c7f90;
+  color: #f2fbfd;
+}
+html[data-theme="dark"] body .dock-btn.main:hover:not([disabled]) {
+  background: #35919f;
+  border-color: #35919f;
+}
+html[data-theme="dark"] body .dock-btn.main[disabled] { opacity: .4; }
+/* 题干与解析在深色下必须是浅字：app.css 的 .q-stem 用的是 --ink，
+   但有小屏/紧凑规则用了具体色值，这里统一兜住。 */
+html[data-theme="dark"] body .q-stem,
+html[data-theme="dark"] body .opt-text,
+html[data-theme="dark"] body .q-exp-b,
+html[data-theme="dark"] body .q-extra-i,
+html[data-theme="dark"] body .page-title,
+html[data-theme="dark"] body .chap-name,
+html[data-theme="dark"] body .subj-name,
+html[data-theme="dark"] body .card-title {
+  color: var(--p-ink);
+}
+html[data-theme="dark"] body .page-sub,
+html[data-theme="dark"] body .q-hint,
+html[data-theme="dark"] body .small.muted,
+html[data-theme="dark"] body .muted {
+  color: var(--p-ink-3);
+}
+html[data-theme="dark"] body .opt-key {
+  background: #232a2d;
+  border-color: #2f383c;
+  color: #b9c4c9;
+}
+html[data-theme="dark"] body .q-icon-btn {
+  background: #20272a;
+  border-color: #2f383c;
+  color: #8b9aa1;
+}
+html[data-theme="dark"] body .q-icon-btn:hover { color: #6fc3d4; border-color: #4a6e75; background: #232e31; }
+html[data-theme="dark"] body .q-icon-btn.on { background: #33291a; border-color: #6b552f; color: #d99a3e; }
+html[data-theme="dark"] body .q-icon-btn.known.on { background: #1b2c24; border-color: #3a6b52; color: #5fbf8a; }
+html[data-theme="dark"] body .q-extra,
+html[data-theme="dark"] body .q-exp {
+  background: #1d2325;
+  border-color: #2b3336;
+}
+/* 解析面板标题行：app.css 里写死 background:#fff，深色下会闪一条白带 */
+html[data-theme="dark"] body .q-exp-h {
+  background: #20272a;
+  border-bottom-color: #2b3336;
+  color: var(--p-ink-2);
+}
+html[data-theme="dark"] body .q-exp-h .tag-ok { color: #5fbf8a; }
+html[data-theme="dark"] body .q-exp-h .tag-bad { color: #e8877f; }
+html[data-theme="dark"] body .q-exp-b { color: var(--p-ink-2); }
+html[data-theme="dark"] body .q-exp-b b { color: var(--p-ink); }
+html[data-theme="dark"] body .q-exp-b .kv { color: var(--p-ink-3); }
+html[data-theme="dark"] body .ans-compare {
+  background: #1d2325;
+  border-color: #2b3336;
+}
+html[data-theme="dark"] body .ans-k { color: var(--p-ink-3); }
+html[data-theme="dark"] body .ans-row.ok .ans-v,
+html[data-theme="dark"] body .ans-row.right .ans-v { color: #5fbf8a; }
+html[data-theme="dark"] body .opt.right .opt-key { background: #3a6b52; border-color: #3a6b52; color: #f0fff6; }
+html[data-theme="dark"] body .opt.wrong .opt-key { background: #7a423d; border-color: #7a423d; color: #fff2f1; }
+html[data-theme="dark"] body .opt.sel .opt-key { background: #2c7f90; border-color: #2c7f90; color: #f2fbfd; }
+html[data-theme="dark"] body .q-extra summary,
+html[data-theme="dark"] body .q-exp-h { color: var(--p-ink-2); }
+html[data-theme="dark"] body .toolbar,
+html[data-theme="dark"] body .seg { background: #1d2325; border-color: #2b3336; }
+html[data-theme="dark"] body .seg button { color: #8b9aa1; }
+html[data-theme="dark"] body .seg button.on { background: #2b3336; color: #a5e0ea; box-shadow: none; }
+html[data-theme="dark"] body .tb-input,
+html[data-theme="dark"] body .tb-select { background: #1d2325; border-color: #2b3336; color: var(--p-ink); }
+html[data-theme="dark"] body .chip {
+  background: #20272a;
+  border-color: #2b3336;
+  color: #8b9aa1;
+}
+html[data-theme="dark"] body .chip b { color: #b9c4c9; }
+html[data-theme="dark"] body .crumb a:hover { color: #6fc3d4; }
+html[data-theme="dark"] body .prog { background: #262e31; }
+html[data-theme="dark"] body .hero {
+  background: linear-gradient(122deg, #0a2f36 0%, #0d3d47 55%, #0f4a56 100%);
+}
+
+/* ============ 六、主题切换按钮（侧栏底部） ============ */
+.sh-theme {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 7px 10px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-3, #6c7f88);
+  font-size: 12.5px;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background .14s, color .14s;
+}
+.sh-theme:hover { background: rgba(127, 150, 160, .12); color: var(--p-accent); }
+.sh-theme .sw {
+  width: 13px; height: 13px; flex: none;
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  background: linear-gradient(90deg, currentColor 0 50%, transparent 50% 100%);
+}
+html[data-theme="dark"] .sh-theme .sw { background: currentColor; }
+@media (min-width: 901px) {
+  .sh-shell.sh-collapsed .sh-theme .lbl { display: none; }
+  .sh-shell.sh-collapsed .sh-theme { justify-content: center; padding: 9px 0; }
+}
+
+/* ============ 七、资料页强制浅色 ============ */
+/* 教材（books/book）、讲解（docs）、识图（patho）即使切了深色也保持纸白，
+   因为病理切片是白底显微图，深色底会把图片衬成刺眼的白块。 */
+body[data-lite] .keep-light { color-scheme: light; }
+
+/* ============ 八、动效降级 ============ */
+@media (prefers-reduced-motion: reduce) {
+  .p31-card, .p31-row, .p31-bar .track > i { transition: none; }
+  .p31-card:hover { transform: none; }
+  .p31-row:hover { padding-left: 0; }
+}
