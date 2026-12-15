@@ -35,13 +35,20 @@
       'Qwen/Qwen4-35B-A3B',
       'mistralai/Mistral-Large-Instruct-2407'
     ],
-    // 每人每天免费问答次数（挡随手滥用，正常学习够用）
-    dailyFree: 30
+    // 每人每天免费问答次数。
+    // 原来是 30（按"一天问几次"估的），实测正常复习时不够用：
+    // 光是一个章节的错题就能问 20+ 次。调到 200，同时用下面的
+    // minGapMs 做节奏限制 —— 防滥用靠"请求间隔"，比单纯压次数更合理：
+    // 真人不会 1.5 秒问一句，脚本会。
+    dailyFree: 200,
+    // 两次请求的最小间隔（毫秒）。命中时提示"慢一点"，不消耗次数。
+    minGapMs: 1500
   };
 
   /* ---- 用户自带 Key（可选，优先于免 Key —— 用自己的额度更稳）---- */
   var KEY_STORE = 'sl:ai:byok';
   var QUOTA_STORE = 'sl:ai:quota';
+  var GAP_STORE = 'sl:ai:lastAsk';
 
   var BYOK = [
     { id: 'siliconflow', name: '硅基流动', base: 'https://api.siliconflow.cn/v1',
@@ -107,8 +114,19 @@
   function quotaUse() {
     var q = quota();
     q.used = (q.used || 0) + 1;
-    try { localStorage.setItem(QUOTA_STORE, JSON.stringify(q)); } catch (e) {}
+    try {
+      localStorage.setItem(QUOTA_STORE, JSON.stringify(q));
+      localStorage.setItem(GAP_STORE, String(Date.now()));
+    } catch (e) {}
     return q.used;
+  }
+
+  /** 距上次提问过了多久（毫秒）。用于节奏限制，真人不会 1.5 秒问一句。 */
+  function sinceLastAsk() {
+    try {
+      var t = Number(localStorage.getItem(GAP_STORE) || 0);
+      return t ? Date.now() - t : 1e9;
+    } catch (e) { return 1e9; }
   }
 
   /* ---------------- 上下文拼装 ---------------- */
@@ -191,6 +209,12 @@
       throw new Error('今天的免费问答次数（' + GATEWAY.dailyFree +
         ' 次）用完了。明天自动恢复，或在设置页填自己的 Key。');
     }
+    // 节奏限制：防脚本刷，不防真人。命中时不计次、不报错，提示等一下。
+    var gap = sinceLastAsk();
+    if (gap < GATEWAY.minGapMs) {
+      var wait = Math.ceil((GATEWAY.minGapMs - gap) / 1000);
+      throw new Error('问得有点快，等 ' + wait + ' 秒再问。');
+    }
     var msgs = buildMessages(q, ctx, cites);
     var lastErr = null;
     // 按顺序试：某个模型 429/403/400 就换下一个
@@ -271,6 +295,7 @@
       if (/Failed to fetch|NetworkError|load failed/i.test(m)) {
         return '连不上服务。检查网络，或稍后再试。';
       }
+      if (/问得有点快/.test(m)) return m;
       if (/HTTP 429|访问量过大|rate/i.test(m)) {
         return '当前请求太多，稍等几秒再问。';
       }
