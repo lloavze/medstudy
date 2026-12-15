@@ -1,15 +1,15 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>设置 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v21">
+<link rel="stylesheet" href="css/app.css?v=v22">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v21"></script>
+<script src="js/shell.js?v=v22"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -25,10 +25,10 @@
   <div id="settingsBox"><div class="skel" style="height:220px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v21"></script>
-<script src="js/core.js?v=v21"></script>
-<script src="js/store3.js?v=v21"></script>
-<script src="js/cloud-ai.js?v=v21"></script>
+<script src="js/vendor/panzoom.js?v=v22"></script>
+<script src="js/core.js?v=v22"></script><script src="js/kbsearch.js?v=v22"></script>
+<script src="js/store3.js?v=v22"></script>
+<script src="js/cloud-ai.js?v=v22"></script>
 <script>
 (function () {
   'use strict';
@@ -69,6 +69,16 @@
         row('已熟悉的题在模考中仍可能出现',
           '<input type="checkbox" id="setKeepMock"' + (s.keepMasteredInMock ? ' checked' : '') + '>',
           '关闭后，标为「已熟悉」的题不参与随机抽题。') +
+      '</section>' +
+
+      /* ---- AI 问答（可选，自带 Key） ---- */
+      '<section class="set-panel">' +
+        '<h2 class="card-title">AI 问答（可选）</h2>' +
+        '<p class="small muted" style="margin:-4px 0 12px">' +
+          '不填也能用：右下角小窗默认是<b>检索模式</b>，能搜 31 本教材全文和题库。' +
+          '想让模型解释检索到的内容，就在这里填一个 OpenAI 兼容的 Key。' +
+        '</p>' +
+        '<div class="set-ai" id="aiBox"></div>' +
       '</section>' +
 
       /* ---- 学习概况 ---- */
@@ -142,6 +152,8 @@
     $('setAutoWrong').addEventListener('change', function () { SL.settings({ autoRemoveWrong: this.checked }); });
     $('setKeepMock').addEventListener('change', function () { SL.settings({ keepMasteredInMock: this.checked }); });
 
+    bindAI();
+
     $('btnExport').addEventListener('click', exportRecords);
     $('btnImport').addEventListener('click', function () { $('fileImport').click(); });
     $('fileImport').addEventListener('change', function (e) {
@@ -175,6 +187,96 @@
         }).catch(function () { tip.textContent = '检查失败：' + e.message; });
       }).catch(function () { tip.textContent = '检查失败。'; });
     });
+  }
+
+  /* ---------------- AI 问答（自带 Key） ---------------- */
+
+  function renderAI() {
+    const box = $('aiBox');
+    if (!box) return;
+    const cfg = (window.CloudAI && CloudAI.config()) || null;
+    const provs = (window.CloudAI && CloudAI.PROVIDERS) || [];
+    const cur = cfg ? (provs.find(function (p) { return p.base === cfg.base; }) || provs[provs.length - 1]) : provs[0];
+
+    box.innerHTML =
+      '<div class="set-row"><div class="set-row-l">' +
+        '<div class="set-row-t">接口</div>' +
+        '<div class="set-row-d">选一家，或填自己的 OpenAI 兼容地址。' +
+          'Key 只存在这台设备的浏览器里。</div>' +
+      '</div><div class="set-row-c">' +
+        '<select id="aiProv">' + provs.map(function (p) {
+          return '<option value="' + SL.esc(p.id) + '"' +
+            (cur && p.id === cur.id ? ' selected' : '') + '>' + SL.esc(p.name) + '</option>';
+        }).join('') + '</select>' +
+      '</div></div>' +
+      '<div class="set-row"><div class="set-row-l">' +
+        '<div class="set-row-t">Base URL</div>' +
+        '<div class="set-row-d">' + SL.esc(cur ? cur.hint : '') + '</div>' +
+      '</div><div class="set-row-c">' +
+        '<input type="text" id="aiBase" placeholder="https://api.deepseek.com/v1" ' +
+          'value="' + SL.esc(cfg ? cfg.base : (cur ? cur.base : '')) + '">' +
+      '</div></div>' +
+      '<div class="set-row"><div class="set-row-l">' +
+        '<div class="set-row-t">模型名</div>' +
+        '<div class="set-row-d">照服务商文档填，如 deepseek-chat</div>' +
+      '</div><div class="set-row-c">' +
+        '<input type="text" id="aiModel" placeholder="deepseek-chat" ' +
+          'value="' + SL.esc(cfg ? (cfg.model || '') : (cur ? cur.model : '')) + '">' +
+      '</div></div>' +
+      '<div class="set-row"><div class="set-row-l">' +
+        '<div class="set-row-t">API Key</div>' +
+        '<div class="set-row-d">' +
+          (cfg && cfg.key ? '已保存（' + SL.esc(cfg.key.slice(0, 4)) + '…' +
+            SL.esc(cfg.key.slice(-4)) + '）' : '还没填，小窗现在是纯检索模式') +
+        '</div>' +
+      '</div><div class="set-row-c">' +
+        '<input type="password" id="aiKey" placeholder="sk-..." autocomplete="off">' +
+      '</div></div>' +
+      '<div class="set-ai-actions">' +
+        '<button class="btn primary sm" id="aiSave">保存并测试</button>' +
+        (cfg ? '<button class="btn sm ghost" id="aiClear">清除</button>' : '') +
+        '<span class="small" id="aiTip" style="margin-left:8px"></span>' +
+      '</div>' +
+      '<p class="small muted" style="margin:10px 0 0">KEY 泄漏风险提示：' +
+        '浏览器直连意味着 Key 会出现在网络请求里。公用电脑上别填，用完点「清除」。</p>';
+
+    $('aiProv').addEventListener('change', function () {
+      const p = provs.find(function (x) { return x.id === this.value; });
+      if (!p) return;
+      if (p.base) $('aiBase').value = p.base;
+      if (p.model) $('aiModel').value = p.model;
+    });
+
+    $('aiSave').addEventListener('click', async function () {
+      const base = $('aiBase').value.trim();
+      const model = $('aiModel').value.trim();
+      const key = $('aiKey').value.trim() || (cfg && cfg.key) || '';
+      const tip = $('aiTip');
+      if (!base) { tip.textContent = '先填 Base URL'; tip.style.color = 'var(--bad)'; return; }
+      if (!key) { tip.textContent = '先填 API Key'; tip.style.color = 'var(--bad)'; return; }
+      tip.textContent = '测试中…'; tip.style.color = 'var(--ink-4)';
+      CloudAI.save({ base: base, model: model || 'deepseek-chat', key: key });
+      try {
+        const r = await CloudAI.ask('用五个字回答：你好', '', null, null);
+        tip.textContent = '✓ 可用：' + String(r).slice(0, 30);
+        tip.style.color = 'var(--ok)';
+        renderAI();
+      } catch (e) {
+        tip.textContent = '✕ ' + CloudAI.errText(e);
+        tip.style.color = 'var(--bad)';
+      }
+    });
+
+    const clr = $('aiClear');
+    if (clr) clr.addEventListener('click', function () {
+      CloudAI.clear();
+      SL.toast('已清除 API Key');
+      renderAI();
+    });
+  }
+
+  function bindAI() {
+    try { renderAI(); } catch (e) { /* 老版本 CloudAI 没这些字段就算了 */ }
   }
 
   /* ---------------- 备份 / 恢复 ---------------- */
@@ -371,6 +473,7 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+<script src="js/ai-window.js?v=v22"></script>
 </body>
 </html>
+

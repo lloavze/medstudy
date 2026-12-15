@@ -256,13 +256,28 @@
   }
 
   function start(cfg) {
+    /* keepMasteredInMock：设置里"模考是否抽已掌握的题"。
+       以前这个开关只写不读。关掉时把已标掌握（mast=1）的题从抽题池里排掉，
+       这样"模考只考还没掌握的"才真的成立。 */
+    const dropMastered = (window.SL && SL.settings && SL.settings().keepMasteredInMock === false);
+    let masteredDrop = 0;
+
     const buckets = (cfg.buckets || [])
       .map(function (b) {
-        return { key: b.key, label: b.label,
-                 questions: (b.questions || []).filter(gradeable) };
+        let pool = (b.questions || []).filter(gradeable);
+        if (dropMastered && window.SL && SL.store3) {
+          const before = pool.length;
+          pool = pool.filter(function (q) {
+            const r = SL.store3.get ? SL.store3.get(q.id) : null;
+            return !(r && r.mast);
+          });
+          masteredDrop += before - pool.length;
+        }
+        return { key: b.key, label: b.label, questions: pool };
       })
       .filter(function (b) { return b.questions.length; });
     if (!buckets.length) { SL.toast('选中的章节没有可出卷的题目（简答/填空题不参与模考）'); return false; }
+    if (masteredDrop) SL.toast('已跳过 ' + masteredDrop + ' 道你标为「已掌握」的题');
 
     const seed = cfg.seed || (Date.now() % 2147483647);
     let quota = allocate(buckets, cfg);

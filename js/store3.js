@@ -247,8 +247,11 @@
     if (r.correctStreak === undefined || r.correctStreak === null) r.correctStreak = 0;
     if (ok) r.correctStreak = r.correctStreak + 1;
     else r.correctStreak = 0;
+    // autoRemoveWrong=true（默认）：连续答对 3 次 + 足够间隔才移出错题本
+    // autoRemoveWrong=false：答错一次就一直留在错题本，直到用户手动标掌握
+    const autoRemove = !(window.SL && SL.settings && SL.settings().autoRemoveWrong === false);
     if (ok && r.nw > 0 && r.correctStreak >= 3 && r.repetition >= 2) {
-      r.mast = 1;
+      if (autoRemove) r.mast = 1;
     }
     // 再次答错 → 取消掌握，回到错题本
     if (!ok && r.mast) r.mast = 0;

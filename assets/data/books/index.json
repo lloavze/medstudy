@@ -6,10 +6,10 @@
    "subject": "生物化学与分子生物学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 754705,
-   "paras": 4194,
-   "pages": 577,
-   "toc": 87
+   "chars": 674273,
+   "paras": 11032,
+   "pages": 549,
+   "toc": 0
   },
   {
    "name": "药理学",
@@ -17,10 +17,10 @@
    "subject": "药理学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 742236,
-   "paras": 4225,
-   "pages": 527,
-   "toc": 122
+   "chars": 617948,
+   "paras": 9364,
+   "pages": 501,
+   "toc": 0
   },
   {
    "name": "生理学",
@@ -28,10 +28,10 @@
    "subject": "生理学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 634186,
-   "paras": 3638,
-   "pages": 447,
-   "toc": 44
+   "chars": 579750,
+   "paras": 9006,
+   "pages": 431,
+   "toc": 0
   },
   {
    "name": "临床药理学",
@@ -39,9 +39,9 @@
    "subject": "药理学",
    "group": "基础医学",
    "edition": "7",
-   "chars": 540580,
-   "paras": 2821,
-   "pages": 483,
+   "chars": 553581,
+   "paras": 2764,
+   "pages": 489,
    "toc": 0
   },
   {
@@ -50,9 +50,9 @@
    "subject": "细胞生物学",
    "group": "基础医学",
    "edition": "7",
-   "chars": 410509,
-   "paras": 2103,
-   "pages": 388,
+   "chars": 421077,
+   "paras": 2066,
+   "pages": 385,
    "toc": 0
   },
   {
@@ -61,42 +61,9 @@
    "subject": "病原生物学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 390898,
-   "paras": 2072,
-   "pages": 349,
-   "toc": 0
-  },
-  {
-   "name": "人体形态与功能总论",
-   "slug": "morpho",
-   "subject": "系统解剖学",
-   "group": "基础医学",
-   "edition": "10",
-   "chars": 389891,
-   "paras": 1962,
-   "pages": 337,
-   "toc": 27
-  },
-  {
-   "name": "病理生理学",
-   "slug": "pathophys",
-   "subject": "病理生理学",
-   "group": "基础医学",
-   "edition": "10",
-   "chars": 384564,
-   "paras": 2506,
-   "pages": 286,
-   "toc": 35
-  },
-  {
-   "name": "系统解剖学",
-   "slug": "anat-sys",
-   "subject": "系统解剖学",
-   "group": "基础医学",
-   "edition": "10",
-   "chars": 378315,
-   "paras": 6488,
-   "pages": 394,
+   "chars": 395267,
+   "paras": 1997,
+   "pages": 346,
    "toc": 0
   },
   {
@@ -105,9 +72,42 @@
    "subject": "病原生物学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 360494,
-   "paras": 1844,
-   "pages": 298,
+   "chars": 371261,
+   "paras": 1819,
+   "pages": 300,
+   "toc": 0
+  },
+  {
+   "name": "人体形态与功能总论",
+   "slug": "morpho",
+   "subject": "系统解剖学",
+   "group": "基础医学",
+   "edition": "10",
+   "chars": 354843,
+   "paras": 3830,
+   "pages": 318,
+   "toc": 0
+  },
+  {
+   "name": "病理生理学",
+   "slug": "pathophys",
+   "subject": "病理生理学",
+   "group": "基础医学",
+   "edition": "10",
+   "chars": 344886,
+   "paras": 5678,
+   "pages": 262,
+   "toc": 0
+  },
+  {
+   "name": "系统解剖学",
+   "slug": "anat-sys",
+   "subject": "系统解剖学",
+   "group": "基础医学",
+   "edition": "10",
+   "chars": 326067,
+   "paras": 3028,
+   "pages": 374,
    "toc": 0
   },
   {
@@ -115,22 +115,11 @@
    "slug": "genetics",
    "subject": "医学遗传学",
    "group": "基础医学",
-   "edition": "10",
-   "chars": 357483,
-   "paras": 2296,
-   "pages": 268,
-   "toc": 20
-  },
-  {
-   "name": "局部解剖学",
-   "slug": "anat-reg",
-   "subject": "局部解剖学",
-   "group": "基础医学",
-   "edition": "10",
-   "chars": 310759,
-   "paras": 2189,
-   "pages": 305,
-   "toc": 43
+   "edition": "8",
+   "chars": 321862,
+   "paras": 5581,
+   "pages": 251,
+   "toc": 0
   },
   {
    "name": "医学生物学",
@@ -138,20 +127,9 @@
    "subject": "细胞生物学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 280250,
-   "paras": 1449,
-   "pages": 237,
-   "toc": 0
-  },
-  {
-   "name": "医学免疫学",
-   "slug": "immuno",
-   "subject": "病原生物学",
-   "group": "基础医学",
-   "edition": "8",
-   "chars": 241081,
-   "paras": 1313,
-   "pages": 231,
+   "chars": 283399,
+   "paras": 1413,
+   "pages": 234,
    "toc": 0
   },
   {
@@ -160,9 +138,31 @@
    "subject": "组织学与胚胎学",
    "group": "基础医学",
    "edition": "10",
-   "chars": 239667,
-   "paras": 1282,
-   "pages": 266,
+   "chars": 254593,
+   "paras": 1312,
+   "pages": 263,
+   "toc": 0
+  },
+  {
+   "name": "局部解剖学",
+   "slug": "anat-reg",
+   "subject": "局部解剖学",
+   "group": "基础医学",
+   "edition": "10",
+   "chars": 251894,
+   "paras": 2658,
+   "pages": 268,
+   "toc": 0
+  },
+  {
+   "name": "医学免疫学",
+   "slug": "immuno",
+   "subject": "病原生物学",
+   "group": "基础医学",
+   "edition": "8",
+   "chars": 245393,
+   "paras": 1280,
+   "pages": 228,
    "toc": 0
   },
   {
@@ -171,9 +171,9 @@
    "subject": "内科学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 1039803,
-   "paras": 5580,
-   "pages": 916,
+   "chars": 1040739,
+   "paras": 5290,
+   "pages": 913,
    "toc": 0
   },
   {
@@ -182,21 +182,10 @@
    "subject": "外科学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 766950,
-   "paras": 4179,
+   "chars": 793658,
+   "paras": 4132,
    "pages": 765,
    "toc": 0
-  },
-  {
-   "name": "病理学",
-   "slug": "patho",
-   "subject": "病理学",
-   "group": "临床医学",
-   "edition": "10",
-   "chars": 562217,
-   "paras": 3633,
-   "pages": 415,
-   "toc": 90
   },
   {
    "name": "儿科学",
@@ -204,9 +193,9 @@
    "subject": "儿科学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 556248,
-   "paras": 3065,
-   "pages": 470,
+   "chars": 556157,
+   "paras": 2903,
+   "pages": 465,
    "toc": 0
   },
   {
@@ -215,9 +204,9 @@
    "subject": "妇产科学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 528547,
-   "paras": 2828,
-   "pages": 480,
+   "chars": 528028,
+   "paras": 2709,
+   "pages": 481,
    "toc": 0
   },
   {
@@ -226,9 +215,20 @@
    "subject": "诊断学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 516289,
-   "paras": 2867,
+   "chars": 527188,
+   "paras": 2781,
    "pages": 553,
+   "toc": 0
+  },
+  {
+   "name": "病理学",
+   "slug": "patho",
+   "subject": "病理学",
+   "group": "临床医学",
+   "edition": "10",
+   "chars": 491546,
+   "paras": 7652,
+   "pages": 394,
    "toc": 0
   },
   {
@@ -237,8 +237,8 @@
    "subject": "传染病学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 451968,
-   "paras": 2326,
+   "chars": 439224,
+   "paras": 2219,
    "pages": 377,
    "toc": 0
   },
@@ -248,9 +248,9 @@
    "subject": "神经病学",
    "group": "临床医学",
    "edition": "9",
-   "chars": 427099,
-   "paras": 2326,
-   "pages": 402,
+   "chars": 413213,
+   "paras": 2164,
+   "pages": 400,
    "toc": 0
   },
   {
@@ -259,9 +259,9 @@
    "subject": "精神病学",
    "group": "临床医学",
    "edition": "9",
-   "chars": 414266,
-   "paras": 2163,
-   "pages": 323,
+   "chars": 403581,
+   "paras": 2044,
+   "pages": 319,
    "toc": 0
   },
   {
@@ -270,9 +270,9 @@
    "subject": "耳鼻咽喉科学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 399622,
-   "paras": 2149,
-   "pages": 452,
+   "chars": 390574,
+   "paras": 2053,
+   "pages": 450,
    "toc": 0
   },
   {
@@ -281,9 +281,9 @@
    "subject": "影像医学",
    "group": "临床医学",
    "edition": "9",
-   "chars": 349938,
-   "paras": 1892,
-   "pages": 365,
+   "chars": 348709,
+   "paras": 1751,
+   "pages": 363,
    "toc": 0
   },
   {
@@ -292,9 +292,9 @@
    "subject": "急诊医学",
    "group": "临床医学",
    "edition": "4",
-   "chars": 333068,
-   "paras": 1856,
-   "pages": 319,
+   "chars": 333048,
+   "paras": 1750,
+   "pages": 318,
    "toc": 0
   },
   {
@@ -303,9 +303,9 @@
    "subject": "麻醉学",
    "group": "临床医学",
    "edition": "5",
-   "chars": 331071,
-   "paras": 1789,
-   "pages": 292,
+   "chars": 333044,
+   "paras": 1719,
+   "pages": 289,
    "toc": 0
   },
   {
@@ -314,9 +314,9 @@
    "subject": "影像医学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 301212,
-   "paras": 1600,
-   "pages": 302,
+   "chars": 297615,
+   "paras": 1521,
+   "pages": 298,
    "toc": 0
   },
   {
@@ -325,9 +325,9 @@
    "subject": "眼科学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 281890,
-   "paras": 1489,
-   "pages": 290,
+   "chars": 279213,
+   "paras": 1449,
+   "pages": 288,
    "toc": 0
   },
   {
@@ -336,12 +336,12 @@
    "subject": "皮肤与性病学",
    "group": "临床医学",
    "edition": "10",
-   "chars": 166256,
-   "paras": 896,
-   "pages": 219,
+   "chars": 165149,
+   "paras": 877,
+   "pages": 216,
    "toc": 0
   }
  ],
- "totalChars": 13842062,
- "totalParas": 81020
+ "totalChars": 13336780,
+ "totalParas": 105842
 }

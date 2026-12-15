@@ -526,21 +526,52 @@
     return next;
   };
   function applySettings(s) {
+    const root = document.documentElement;
     if (s.fontScale && s.fontScale !== 1) {
-      document.documentElement.style.setProperty('--font-scale', String(s.fontScale));
+      root.style.setProperty('--font-scale', String(s.fontScale));
+      root.dataset.fontScale = String(s.fontScale);
+    } else {
+      root.style.removeProperty('--font-scale');
+      delete root.dataset.fontScale;
     }
-    document.documentElement.dataset.compact = s.compact ? '1' : '';
+    if (s.compact) root.dataset.compact = '1';
+    else delete root.dataset.compact;
+    // 主题跟随设置页；没有显式设置时保持 CSS 里的 auto
+    if (s.theme) root.dataset.theme = s.theme;
+    else delete root.dataset.theme;
   }
   SL.applySettings = applySettings;
   SL.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
 
+  // 每个页面进来先套一次（以前只有打开设置页才会 applySettings，
+  // 所以刷新后字号/紧凑模式就丢了）
+  try { applySettings(SL.settings()); } catch (e) { /* ignore */ }
+
   /* ---------------- 连续学习天数 ---------------- */
-  function today() { return new Date().toISOString().slice(0, 10); }
+  /* 日期必须用本地时区。原来用 toISOString()（UTC），北京时间 0:00–8:00
+     的作答会被记到"昨天"，连续天数、每日统计、热力图全都错一天。 */
+  function ymd(d) {
+    d = d || new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + dd;
+  }
+  SL.ymd = ymd;
+  function today() { return ymd(new Date()); }
+  /** n 天前的本地日期字符串 */
+  function daysAgo(n) {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - n);
+    return ymd(d);
+  }
+  SL.daysAgo = daysAgo;
   function touchStreak() {
     const s = read(K.streak, { days: [], last: '', count: 0 });
     const t = today();
     if (s.last === t) return s;
-    const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
+    const y = daysAgo(1);
     s.count = (s.last === y) ? (s.count || 0) + 1 : 1;
     s.last = t;
     s.days = (s.days || []).slice(-59);
@@ -557,14 +588,14 @@
     n = n || 14;
     const days = {};
     for (let i = n - 1; i >= 0; i--) {
-      days[new Date(Date.now() - i * 864e5).toISOString().slice(0, 10)] = { answered: 0, correct: 0 };
+      days[daysAgo(i)] = { answered: 0, correct: 0 };
     }
     const all = read(K.ans);
     for (const b in all) {
       for (const id in all[b]) {
         for (const r of toList(all[b][id])) {
           if (!r || !r.t) continue;
-          const d = new Date(r.t).toISOString().slice(0, 10);
+          const d = ymd(new Date(r.t));
           if (!days[d]) continue;
           days[d].answered++;
           if (r.ok) days[d].correct++;
@@ -1603,6 +1634,17 @@
       return true;
     });
     if (this.page >= Math.ceil(this.list.length / this.per)) this.page = 0;
+
+    // 练习顺序：设置里选「顺序练习」就不打乱。
+    // 以前 order 只写不读，选什么都没区别。
+    const ord = (window.SL && SL.settings) ? SL.settings().order : 'shuffled';
+    if (ord === 'ordered') {
+      this.list.sort(function (a, b) {
+        const ca = a.chapter || '', cb = b.chapter || '';
+        if (ca !== cb) return ca < cb ? -1 : 1;
+        return String(a.id) < String(b.id) ? -1 : 1;
+      });
+    }
     return this.list;
   };
 

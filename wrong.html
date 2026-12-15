@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>错题本 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v21">
+<link rel="stylesheet" href="css/app.css?v=v22">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -40,7 +40,7 @@
 .wb-btn:hover{border-color:var(--accent);color:var(--accent)}
 .wb-btn.go{background:var(--accent);border-color:var(--accent);color:#fff}
 </style>
-<script src="js/shell.js?v=v21"></script>
+<script src="js/shell.js?v=v22"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -60,10 +60,10 @@
   <div id="list"></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v21"></script>
-<script src="js/core.js?v=v21"></script>
-<script src="js/store3.js?v=v21"></script>
-<script src="js/cloud-ai.js?v=v21"></script>
+<script src="js/vendor/panzoom.js?v=v22"></script>
+<script src="js/core.js?v=v22"></script>
+<script src="js/store3.js?v=v22"></script>
+<script src="js/cloud-ai.js?v=v22"></script>
 <script>
 (function () {
   'use strict';
@@ -288,7 +288,7 @@
     var blob = new Blob([JSON.stringify(payload, null, 1)], { type: 'application/json;charset=utf-8' });
     var a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = '错题练习卷_' + new Date().toISOString().slice(0, 10) + '.json';
+    a.download = '错题练习卷_' + SL.ymd(new Date()) + '.json';
     document.body.appendChild(a); a.click();
     setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 800);
     SL.toast('已导出 ' + ids.length + ' 道错题');
@@ -443,6 +443,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+<script src="js/ai-window.js?v=v22"></script>
 </body>
 </html>

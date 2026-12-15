@@ -1348,3 +1348,36 @@ img { max-width: 100%; display: block; }
   font-size: 13px; color: #7a5a18; line-height: 1.6;
 }
 .lost-tip b { color: var(--accent); font-weight: 700; }
+
+/* ======================= 设置项生效（v22） =======================
+   之前 applySettings 只把 data-compact / --font-scale 写到 <html> 上，
+   但 CSS 里一条对应规则都没有，所以「紧凑模式」「字号」两个开关点了没反应。
+   这里补上真正的样式映射。 */
+
+/* 字号缩放：--font-scale 由 core.js 写到根元素，1 = 原始大小 */
+html[data-font-scale] body { font-size: calc(15px * var(--font-scale, 1)); }
+html[data-font-scale] .q-stem { font-size: calc(16.5px * var(--font-scale, 1)); }
+html[data-font-scale] .opt-text { font-size: calc(15px * var(--font-scale, 1)); }
+html[data-font-scale] .reader-body { font-size: calc(var(--read-size, 16px) * var(--font-scale, 1)); }
+
+/* 紧凑模式：压缩行距与卡片间距，一屏多看几行 */
+html[data-compact] body { line-height: 1.45; }
+html[data-compact] .q { padding: 12px 14px; }
+html[data-compact] .q-stem { margin-bottom: 10px; }
+html[data-compact] .opt { padding: 8px 11px; margin-bottom: 6px; }
+html[data-compact] .chap { padding: 7px 11px; margin-bottom: 5px; }
+html[data-compact] .page-head { margin-bottom: 12px; }
+html[data-compact] .sec-head { margin: 14px 0 8px; }
+html[data-compact] .book { padding: 10px; }
+
+/* ======================= AI 设置区（v22） ======================= */
+.set-ai { display: flex; flex-direction: column; gap: 2px; }
+.set-ai .set-row { align-items: flex-start; }
+.set-ai input[type=text], .set-ai input[type=password], .set-ai select {
+  min-width: 260px; max-width: 340px;
+}
+.set-ai-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.set-ai-actions .btn { flex: none; }
+@media (max-width: 720px) {
+  .set-ai input[type=text], .set-ai input[type=password], .set-ai select { min-width: 0; width: 100%; }
+}

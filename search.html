@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>搜索 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v21">
+<link rel="stylesheet" href="css/app.css?v=v22">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v21"></script>
+<script src="js/shell.js?v=v22"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -31,10 +31,11 @@
     <p class="empty-s">会同时检索题库与教材全文</p></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v21"></script>
-<script src="js/core.js?v=v21"></script>
-<script src="js/store3.js?v=v21"></script>
-<script src="js/cloud-ai.js?v=v21"></script>
+<script src="js/vendor/panzoom.js?v=v22"></script>
+<script src="js/core.js?v=v22"></script>
+<script src="js/kbsearch.js?v=v22"></script>
+<script src="js/store3.js?v=v22"></script>
+<script src="js/cloud-ai.js?v=v22"></script>
 <script>
 (function () {
   'use strict';
@@ -62,7 +63,12 @@
       const idx = await SL.index();
       const low = kw.toLowerCase();
 
-      /* 题库：按科目并行扫，命中就停在前 200 条 */
+      /* ---------- 两路并行：题库（逐科目扫）+ 教材（倒排索引） ---------- */
+      const kbTask = (window.SLKb
+        ? SLKb.search(kw, { k: 30 }).catch(function () { return []; })
+        : Promise.resolve([]));
+
+      /* 题库：按科目扫，命中就停在前 200 条 */
       const qHits = [];
       let done = 0;
       for (const s of idx.subjects) {
@@ -80,37 +86,64 @@
         if (qHits.length >= 200) break;
       }
 
+      const kbHits = await kbTask;
+
       $('stats').innerHTML =
         '<span class="stat-chip brand">题目命中 <b>' + qHits.length + '</b></span>' +
+        '<span class="stat-chip brand">教材页命中 <b>' + kbHits.length + '</b></span>' +
         '<span class="stat-chip">已扫科目 <b>' + done + ' / ' + idx.subjects.length + '</b></span>';
 
-      if (!qHits.length) {
-        $('res').innerHTML = SL.empty('没有找到相关题目', '试试换个关键词，或者去「教材手册」里全文检索', '⌕');
+      if (!qHits.length && !kbHits.length) {
+        $('res').innerHTML = SL.empty('没有找到「' + SL.esc(kw) + '」',
+          '换个说法试试，比如用教材里的正式术语', '⌕');
         return;
       }
 
-      // 按科目分组
-      const groups = {};
-      qHits.forEach(function (h) { (groups[h.s.slug] = groups[h.s.slug] || []).push(h); });
+      let html = '';
 
-      $('res').innerHTML = Object.keys(groups).map(function (slug) {
-        const arr = groups[slug];
-        const s = arr[0].s;
-        return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(s.name) +
-          '<span class="sec-count">命中 ' + arr.length + ' 题</span></h2>' +
-          '<a class="sec-more" href="subject.html?slug=' + slug + '">进入科目 →</a></div>' +
-          '<div class="chap-list">' + arr.slice(0, 30).map(function (h) {
-            const q = h.q;
-            return '<div class="chap" data-href="quiz.html?slug=' + slug + '&ch=' +
-              encodeURIComponent(q.chapter || '') + '&kw=' + encodeURIComponent(kw) + '">' +
-              '<div class="chap-no">' + (q.chapter ? q.chapter.charAt(0) : '题') + '</div>' +
-              '<div class="chap-body"><p class="chap-name" style="white-space:normal">' + hl(snippet(q.stem || '', kw, 120), kw) + '</p>' +
-              '<p class="chap-meta"><span>' + SL.esc(q.chapter || '未分类') + '</span>' +
-              '<span>' + (q.multiple ? '多选' : '单选') + '</span></p></div>' +
+      /* ---------- 教材命中 ---------- */
+      if (kbHits.length) {
+        html += '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>教材原文' +
+          '<span class="sec-count">' + kbHits.length + ' 页</span></h2>' +
+          '<a class="sec-more" href="books.html">教材手册 →</a></div>' +
+          '<div class="chap-list">' + kbHits.map(function (h) {
+            return '<div class="chap" data-href="book.html?slug=' + h.slug +
+              '&page=' + h.page + '&q=' + encodeURIComponent(kw) + '">' +
+              '<div class="chap-no">📖</div>' +
+              '<div class="chap-body"><p class="chap-name" style="white-space:normal">' +
+              hl(h.lead || '', kw) + '</p>' +
+              '<p class="chap-meta"><span>' + SL.esc(h.name) + '</span>' +
+              '<span>第 ' + h.page + ' 页</span>' +
+              '<span class="kb-hit">命中 ' + h.hits + ' 处</span></p></div>' +
               '<span class="chap-arrow">›</span></div>';
-          }).join('') + '</div>' +
-          (arr.length > 30 ? '<p style="font-size:13px;color:var(--ink-4);margin:8px 0 0">仅显示前 30 条，共 ' + arr.length + ' 条</p>' : '');
-      }).join('');
+          }).join('') + '</div>';
+      }
+
+      /* ---------- 题库命中 ---------- */
+      if (qHits.length) {
+        const groups = {};
+        qHits.forEach(function (h) { (groups[h.s.slug] = groups[h.s.slug] || []).push(h); });
+        html += Object.keys(groups).map(function (slug) {
+          const arr = groups[slug];
+          const s = arr[0].s;
+          return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(s.name) +
+            '<span class="sec-count">命中 ' + arr.length + ' 题</span></h2>' +
+            '<a class="sec-more" href="subject.html?slug=' + slug + '">进入科目 →</a></div>' +
+            '<div class="chap-list">' + arr.slice(0, 30).map(function (h) {
+              const q = h.q;
+              return '<div class="chap" data-href="quiz.html?slug=' + slug + '&ch=' +
+                encodeURIComponent(q.chapter || '') + '&kw=' + encodeURIComponent(kw) + '">' +
+                '<div class="chap-no">' + (q.chapter ? q.chapter.charAt(0) : '题') + '</div>' +
+                '<div class="chap-body"><p class="chap-name" style="white-space:normal">' + hl(snippet(q.stem || '', kw, 120), kw) + '</p>' +
+                '<p class="chap-meta"><span>' + SL.esc(q.chapter || '未分类') + '</span>' +
+                '<span>' + (q.multiple ? '多选' : '单选') + '</span></p></div>' +
+                '<span class="chap-arrow">›</span></div>';
+            }).join('') + '</div>' +
+            (arr.length > 30 ? '<p style="font-size:13px;color:var(--ink-4);margin:8px 0 0">仅显示前 30 条，共 ' + arr.length + ' 条</p>' : '');
+        }).join('');
+      }
+
+      $('res').innerHTML = html;
     } catch (e) {
       $('res').innerHTML = SL.fail(e);
     }
@@ -135,6 +168,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script>try{if(window.SL)SL.prefetchScript("js/ai-window.js");}catch(e){}</script>
+<script src="js/ai-window.js?v=v22"></script>
 </body>
 </html>

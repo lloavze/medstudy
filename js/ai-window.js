@@ -1,8 +1,11 @@
 /* 医学学习站 · AI 小窗
- * 云端可用（WorkBuddy 云服务）→ 问答模式（走 CloudAI，免密钥）
- * 否则有本地 Ollama           → 兜底问答（走 /ask，先检索教材再生成）
- * 都没有                      → 检索模式（走 /search 搜教材 + 本地题库）
+ * 检索模式（默认，零依赖）：搜 31 本教材全文 + 当前题库，走 kbsearch.js 的倒排索引
+ * 问答模式（可选）：使用者自己填一个 OpenAI 兼容的 API Key，浏览器直连，见 cloud-ai.js
+ *
  * 小窗可拖动 / 调整大小 / 最小化 / 最大化，位置大小记在 localStorage
+ *
+ * 历史上的三个后端都试过并放弃了（详见 cloud-ai.js 顶部注释）：
+ *   WorkBuddy 云桥接 502 / Cloudflare Worker 无部署权限且无 CORS / 本机 Ollama 被混合内容拦截
  */
 (function () {
   'use strict';
@@ -88,6 +91,11 @@
 .aw-hit .src{font-size:11px;color:var(--primary,#173e82);margin-bottom:3px;font-weight:600}
 .aw-hit .tx{color:#33415c;line-height:1.62}
 .aw-hit .tx mark{background:#fff3c4;padding:0 2px;border-radius:2px}
+.aw-hit .aw-go{display:inline-block;margin-top:5px;font-size:11.5px;color:var(--primary,#173e82);
+  text-decoration:none;font-weight:600}
+.aw-hit .aw-go:hover{text-decoration:underline}
+.aw-msg .aw-cite{margin-top:7px;padding-top:6px;border-top:1px dashed #dbe5f3;
+  font-size:11px;color:#5d718c;line-height:1.6}
 
 .aw-q{flex:none;display:flex;gap:6px;padding:8px 10px;border-top:1px solid #eef2f8;background:#fff}
 .aw-q input{flex:1;min-width:0;font-size:13.5px}
@@ -107,7 +115,26 @@
 
   /* ---------- DOM ---------- */
   function build() {
-    if (document.getElementById('aiwin')) return;
+    // 已经建过了（例如 prefetchScript 与 <script src> 都加载了本文件）：
+    // 直接接管现有节点，别 return——否则 el 还是空对象，bind() 会抛 TypeError。
+    const existed = document.getElementById('aiwin');
+    if (existed) {
+      el = {
+        fab: document.getElementById('aw-fab'),
+        w: existed,
+        st: existed.querySelector('#aw-st'),
+        body: existed.querySelector('#aw-body'),
+        inp: existed.querySelector('#aw-in'),
+        send: existed.querySelector('#aw-send'),
+        seg: existed.querySelector('#aw-seg'),
+        model: existed.querySelector('#aw-model'),
+        ctx: existed.querySelector('#aw-ctx'),
+        tip: existed.querySelector('#aw-tip'),
+        quick: existed.querySelector('#aw-quick')
+      };
+      if (!el.fab) return false;
+      return true;
+    }
     const fab = document.createElement('button');
     fab.className = 'aw-fab';
     fab.id = 'aw-fab';
@@ -197,23 +224,27 @@
     return !!(window.CloudAI && CloudAI.available());
   }
 
-  /* ---------- 健康检查 ---------- */
+  /* ---------- 健康检查 ----------
+     以前这里 fetch('/health')，但站点是纯静态（GitHub Pages），这个接口
+     永远 404；首页还会顺带请求 /api/laninfo，同样是 404。
+     现在只看两件真实的事：本机教材索引准备好没有、有没有填 API Key。 */
   async function checkHealth() {
-    try {
-      const r = await fetch('/health', { cache: 'no-store' });
-      if (!r.ok) throw new Error('no serve');
-      const d = await r.json();
-      state.health = { ollama: !!d.ollama, cloud: cloudReady(),
-                       models: d.models || [], kb: !!d.kb, kbChunks: d.kbChunks || 0 };
-    } catch (e) {
-      state.health = { ollama: false, cloud: cloudReady(), models: [], kb: false,
-                       kbChunks: 0, noServe: true };
+    const cloud = cloudReady();
+    let kb = false, kbPages = 0;
+    if (window.SLKb) {
+      try {
+        const m = await SLKb.init();
+        kb = true;
+        kbPages = (m && m.nPage) || 0;
+      } catch (e) { kb = false; }
     }
+    state.health = { ollama: false, cloud: cloud, models: [], kb: kb,
+                     kbChunks: kbPages, noServe: false };
     refreshUI();
   }
 
   function aiReady() {
-    return state.health.cloud || state.health.ollama;
+    return state.health.cloud;
   }
 
   function effectiveMode() {
@@ -232,10 +263,11 @@
     i.className = state.effective === 'ai' ? 'ai' : 'search';
     let txt;
     if (state.effective === 'ai') {
-      txt = h.cloud ? '云端模型 · 已就绪' : ((h.models.indexOf(state.model) >= 0 ? state.model : (h.models[0] || '本地模型')) + ' · 已就绪');
-    } else if (h.noServe) txt = '未连接服务 · 题库检索';
-    else if (!aiReady()) txt = 'AI 未就绪 · 检索模式';
-    else txt = '检索模式';
+      const cfg = window.CloudAI && CloudAI.config ? CloudAI.config() : null;
+      txt = '模型 · ' + ((cfg && cfg.model) || '已就绪');
+    } else {
+      txt = h.kb ? ('教材 ' + h.kbChunks + ' 页 · 检索') : '检索模式';
+    }
     el.st.querySelector('span').textContent = txt;
 
     el.seg.querySelectorAll('button').forEach(function (b) {
@@ -260,18 +292,12 @@
 
     // 提示
     let tip = '';
-    if (state.effective === 'ai' && h.cloud) {
-      tip = '';
-    } else if (state.effective === 'ai' && !h.kb) {
-      tip = '知识库未加载，回答不引用教材原文。';
-    } else if (state.effective === 'search') {
-      if (h.noServe) {
-        tip = '当前是纯静态打开，只能检索已加载的题库。启动 serve.py 可检索教材原文。';
-      } else if (!h.ollama) {
-        tip = 'AI 暂不可用（云端未连接、本地也没有模型），当前只能检索。';
-      } else if (state.mode === 'search') {
-        tip = '已手动切到检索模式。本地模型可用，点上方「问答」可切回。';
-      }
+    if (state.effective === 'ai') {
+      tip = h.kb ? '' : '教材索引还没载入，回答不会引用原文。';
+    } else {
+      tip = h.cloud
+        ? '当前是检索模式。已填 API Key，点上方「问答」可让模型解释检索到的内容。'
+        : '检索模式：直接搜 31 本教材全文 + 题库。想要 AI 讲解，去设置页填一个 API Key。';
     }
     el.tip.textContent = tip;
     el.tip.classList.toggle('on', !!tip);
@@ -343,96 +369,55 @@
     return L.join('\n');
   }
 
-  /* ---------- 问答（流式） ---------- */
+  /* ---------- 问答（流式，用户自带 Key） ---------- */
   async function ask(question) {
     if (state.busy) return;
+    if (!(window.CloudAI && CloudAI.available())) {
+      sysMsg('还没有填 API Key。去「设置」页填一个（DeepSeek / 硅基流动 都行），' +
+             '或者直接用检索模式搜教材。');
+      return;
+    }
     state.busy = true;
     el.send.disabled = true;
     addMsg('u', esc(question));
     const box = addMsg('a', '<span class="cur"></span>');
-    const ctx = ctxText();
     let acc = '';
     const ctrl = new AbortController();
     state.ctrl = ctrl;
 
-    var paint = function (full) {
-      acc = full;
-      box.innerHTML = md(full) + '<span class="cur"></span>';
-      el.body.scrollTop = el.body.scrollHeight;
-    };
-
-    // 1) 优先走云端大模型
-    if (window.CloudAI && CloudAI.available()) {
+    // 先把教材检索到的原文当作依据塞给模型，让它有据可依
+    const cite = [];
+    if (window.SLKb) {
       try {
-        await CloudAI.ask(question, ctx, function (_d, full) { paint(full); }, ctrl.signal);
-        box.innerHTML = acc ? md(acc) : '<span class="muted">（模型没有返回内容）</span>';
-        return;
-      } catch (e) {
-        if (e && e.name === 'AbortError') {
-          box.innerHTML = md(acc) + '<br><span class="muted">（已中止）</span>';
-          return;
-        }
-        // 云端失败：提示并尝试本地
-        var msg = CloudAI.errText(e);
-        if (!state.health.ollama) {
-          box.className = 'aw-msg err';
-          box.innerHTML = '问答失败：' + esc(msg) +
-            '<br><br>已切到检索模式，可以先用关键词查教材。';
-          state.mode = 'search';
-          localStorage.setItem(MODE_KEY, 'search');
-          refreshUI();
-          return;
-        }
-        acc = '';
-        box.innerHTML = '<span class="muted">云端不可用（' + esc(msg) + '），改用本地模型…</span>';
-      }
+        const hits = await SLKb.search(question, { k: 4 });
+        hits.forEach(function (h) {
+          cite.push('《' + h.name + '》第 ' + h.page + ' 页：' + (h.lead || ''));
+        });
+      } catch (e) { /* 索引没准备好就算了 */ }
     }
+    const ctx = [ctxText(), cite.length ? '教材原文：\n' + cite.join('\n') : '']
+      .filter(Boolean).join('\n\n');
 
-    // 2) 本地 Ollama 兜底
     try {
-      const res = await fetch('/ask', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ctrl.signal,
-        body: JSON.stringify({
-          question: question, context: ctx,
-          point: state.ctx ? (state.ctx.name || '') : '',
-          model: state.model
-        })
-      });
-      if (!res.ok) {
-        const t = await res.text();
-        throw new Error('服务返回 ' + res.status + '：' + t.slice(0, 100));
+      await CloudAI.ask(question, ctx, function (_d, full) {
+        acc = full;
+        box.innerHTML = md(full) + '<span class="cur"></span>';
+        el.body.scrollTop = el.body.scrollHeight;
+      }, ctrl.signal);
+      let html = acc ? md(acc) : '<span class="muted">（模型没有返回内容）</span>';
+      if (cite.length) {
+        html += '<div class="aw-cite">依据：' + cite.map(function (s) {
+          return esc(s.slice(0, 60));
+        }).join(' · ') + '</div>';
       }
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const step = await reader.read();
-        if (step.done) break;
-        buf += dec.decode(step.value, { stream: true });
-        const lines = buf.split('\n');
-        buf = lines.pop();
-        for (const line of lines) {
-          const t = line.trim();
-          if (!t) continue;
-          let d;
-          try { d = JSON.parse(t); } catch (e) { continue; }
-          if (d.error) throw new Error(d.error);
-          if (d.message && d.message.content) {
-            paint(acc + d.message.content);
-          }
-        }
-      }
-      box.innerHTML = acc ? md(acc) : '<span class="muted">（模型没有返回内容）</span>';
+      box.innerHTML = html;
     } catch (e) {
-      if (e.name === 'AbortError') {
+      if (e && e.name === 'AbortError') {
         box.innerHTML = md(acc) + '<br><span class="muted">（已中止）</span>';
       } else {
         box.className = 'aw-msg err';
-        box.innerHTML = '问答失败：' + esc(e.message) +
-          '<br><br>已自动切到检索模式，可以先用关键词查教材。';
-        state.mode = 'search';
-        localStorage.setItem(MODE_KEY, 'search');
-        refreshUI();
+        box.innerHTML = '问答失败：' + esc(CloudAI.errText ? CloudAI.errText(e) : e.message) +
+          '<br><br>可以先按回车用检索模式查教材原文。';
       }
     } finally {
       state.busy = false;
@@ -458,21 +443,17 @@
     const h = state.health;
     let hits = [];
 
-    // 1) 教材检索（需要 serve.py）
-    if (!h.noServe) {
+    // 1) 教材全文检索（纯静态倒排索引，不需要后端）
+    if (window.SLKb) {
       try {
-        const r = await fetch('/search', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ q: kw, k: 6 })
-        });
-        if (r.ok) {
-          const d = await r.json();
-          (d.hits || []).forEach(function (x) { hits.push(x); });
-        }
-      } catch (e) { /* 静默 */ }
+        hits = await SLKb.search(kw, { k: 8 });
+      } catch (e) {
+        hits = [];
+        addMsg('sys', '教材索引加载失败，只能搜已加载的题库：' + (e.message || e));
+      }
     }
 
-    // 2) 本地题库检索（已加载的数据）
+    // 2) 当前页面的题库（已加载到内存的那些）
     const local = [];
     const bank = window.SLQuiz;
     if (bank && bank.qs) {
@@ -488,17 +469,20 @@
     }
 
     if (!hits.length && !local.length) {
-      addMsg('sys', '没有找到「' + kw + '」相关内容');
+      addMsg('sys', '没有找到「' + kw + '」相关内容。换个教材里的正式术语试试。');
       return;
     }
 
     if (hits.length) {
-      addMsg('sys', '教材原文 ' + hits.length + ' 段');
+      addMsg('sys', '教材原文 ' + hits.length + ' 页');
       hits.forEach(function (x) {
         const d = document.createElement('div');
         d.className = 'aw-hit';
-        d.innerHTML = '<div class="src">' + esc(x.kind) + (x.book ? ' · 《' + esc(x.book) + '》' : '') +
-          (x.section ? ' ' + esc(x.section) : '') + '</div><div class="tx">' + highlight(x.text, kw) + '</div>';
+        d.innerHTML =
+          '<div class="src">《' + esc(x.name) + '》第 ' + x.page + ' 页 · 命中 ' + x.hits + ' 处</div>' +
+          '<div class="tx">' + highlight(x.lead || '', kw) + '</div>' +
+          '<a class="aw-go" href="book.html?slug=' + x.slug + '&page=' + x.page +
+          '&q=' + encodeURIComponent(kw) + '" target="_blank">翻到这一页 →</a>';
         el.body.appendChild(d);
       });
     }
@@ -507,10 +491,8 @@
       local.forEach(function (q) {
         const d = document.createElement('div');
         d.className = 'aw-hit';
-        const at = SL.answerText ? SL.answerText(q) : '';
         d.innerHTML = '<div class="src">' + esc(q.id) + (q.name ? ' · ' + esc(q.name) : '') +
-          '</div><div class="tx">' + highlight(q.stem || '', kw) +
-          (at ? '<br><b>答案：</b>' + esc(at) : '') + '</div>';
+          '</div><div class="tx">' + highlight(q.stem || '', kw) + '</div>';
         el.body.appendChild(d);
       });
     }
@@ -638,12 +620,13 @@
 
   /* ---------- 启动 ---------- */
   function start() {
+    if (window.__aiwinBooted) return;      // 防重复初始化（两个加载路径都命中时）
+    window.__aiwinBooted = true;
     injectCSS();
-    build();
+    if (build() === false) return;
     bind();
     refreshUI();
     checkHealth();
-    const origToggle = toggle;
     el.fab.addEventListener('click', welcome);
   }
 
