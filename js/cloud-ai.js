@@ -36,19 +36,30 @@
       'mistralai/Mistral-Large-Instruct-2407'
     ],
     // 每人每天免费问答次数。
-    // 原来是 30（按"一天问几次"估的），实测正常复习时不够用：
-    // 光是一个章节的错题就能问 20+ 次。调到 200，同时用下面的
-    // minGapMs 做节奏限制 —— 防滥用靠"请求间隔"，比单纯压次数更合理：
-    // 真人不会 1.5 秒问一句，脚本会。
-    dailyFree: 200,
+    //
+    // 2026-12-15 实测 ModelScope 的真实限流后重定了这个数：
+    //   · 上游不是按天算，而是「按模型的秒级滑动窗口」
+    //     60 秒内连打：第 4 次（4.6s）开始 429；等 15 秒即恢复；
+    //     62 秒里实际成功 31 次（429 之后歇一下还能继续）
+    //   · 所以「天额度」拦不住脚本（等 15 秒就能续），真正的闸门是
+    //     下面的 minGapMs 请求间隔 + 429 时换模型
+    //
+    // 结论：这个数字只是防手滑+防偶然刷屏，定得太低反而给真人添堵。
+    // 取 500 —— 正常复习一天用不到 1/5，且不会让人碰到无谓的天花板。
+    dailyFree: 500,
     // 两次请求的最小间隔（毫秒）。命中时提示"慢一点"，不消耗次数。
-    minGapMs: 1500
+    // 真人不会 1.5 秒问一句，脚本会 —— 这是唯一有效的闸门。
+    minGapMs: 1500,
+    // 4 个模型全 429 时，建议用户等待的秒数（实测 15 秒即恢复）
+    cooldownHintMs: 15000
   };
 
   /* ---- 用户自带 Key（可选，优先于免 Key —— 用自己的额度更稳）---- */
   var KEY_STORE = 'sl:ai:byok';
   var QUOTA_STORE = 'sl:ai:quota';
   var GAP_STORE = 'sl:ai:lastAsk';
+  // 每个模型被 429 后的冷却截止时间（内存态，刷新即清）
+  var coolUntil = {};
 
   var BYOK = [
     { id: 'siliconflow', name: '硅基流动', base: 'https://api.siliconflow.cn/v1',
@@ -217,9 +228,15 @@
     }
     var msgs = buildMessages(q, ctx, cites);
     var lastErr = null;
-    // 按顺序试：某个模型 429/403/400 就换下一个
+    var allLimited = true;      // 是否所有失败都是 429
+    // 按顺序试：某模型 429/403/400 就换下一个。
+    // 实测上游是「按模型的秒级窗口」，一个模型 429 不代表别的也 429，
+    // 所以换模型是最有效的续命手段。
     for (var i = 0; i < GATEWAY.models.length; i++) {
       var model = GATEWAY.models[i];
+      // 冷却期内直接跳过：上一轮刚被限流的模型，这一轮不用再试
+      var cool = coolUntil[model] || 0;
+      if (cool > Date.now()) continue;
       try {
         var full = await streamOnce(
           GATEWAY.base + '/chat/completions',
@@ -234,11 +251,22 @@
           return full;
         }
         lastErr = new Error('模型无返回');
+        allLimited = false;
       } catch (e) {
         if (e && e.name === 'AbortError') throw e;
         lastErr = e;
-        // 4xx 大多是该模型不可用，继续试下一个；5xx 也继续
+        var st = e && e.status;
+        if (st === 429) {
+          // 记下冷却时间，下次直接跳过它（实测 15 秒足够恢复）
+          coolUntil[model] = Date.now() + GATEWAY.cooldownHintMs;
+        } else {
+          allLimited = false;
+        }
       }
+    }
+    if (allLimited) {
+      throw new Error('现在问的人太多，模型都排队了。等 ' +
+        Math.round(GATEWAY.cooldownHintMs / 1000) + ' 秒再问。');
     }
     throw lastErr || new Error('所有模型都不可用');
   }
