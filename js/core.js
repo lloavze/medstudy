@@ -1579,7 +1579,10 @@
       if (q.answerText) {
         // 出处前缀按来源区分：AI 整理的不写成「依据《AI 整理》」这种怪句子
         var fromTag = '';
-        if (q.answerFrom === 'AI 整理') {
+        if (q.answerConf === 'low') {
+          fromTag = '<div class="ans-from">题干在原始资料里不完整，' +
+            '此答案按可确定的知识点整理，需对照原题核对</div>';
+        } else if (q.answerFrom === 'AI 整理') {
           fromTag = '<div class="ans-from">整理版参考答案，以人卫版教材为准；' +
             '发现错误可在设置页反馈</div>';
         } else if (q.answerFrom) {
