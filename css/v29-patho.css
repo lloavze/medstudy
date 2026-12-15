@@ -168,6 +168,21 @@
   text-align: left;
 }
 
+/* ---------- 简答题参考答案的出处小字 ---------- */
+.q-exp-b .ans-from {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+  font-size: var(--fs-xs);
+  color: var(--ink-4);
+  line-height: 1.55;
+}
+/* 答案正文本身：行距松一点，便于背诵 */
+.q-exp-b {
+  line-height: 1.85;
+  white-space: pre-wrap;
+}
+
 .pic-opt.right { border-color: var(--ok); background: var(--ok-soft); }
 .pic-opt.wrong { border-color: var(--bad); background: var(--bad-soft); }
 .pic-opt.sel { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }

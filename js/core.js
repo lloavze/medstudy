@@ -1571,8 +1571,36 @@
         '</div></div>' +
         (locked ? '' : '<div style="margin-top:12px"><button class="btn primary" data-act="reveal">看答案</button></div>');
     } else {
+      // 简答题分三档，别再用一句"自己回想一遍"打发：
+      //   ① 有参考答案（AI 补的或原题自带）→ 直接给，并标出处
+      //   ② 题干残缺 → 如实说明，别让人以为站坏了
+      //   ③ 有教材定位（answerAt）→ 给页码，能跳过去看
+      var shortBody;
+      if (q.answerText) {
+        // 出处前缀按来源区分：AI 整理的不写成「依据《AI 整理》」这种怪句子
+        var fromTag = '';
+        if (q.answerFrom === 'AI 整理') {
+          fromTag = '<div class="ans-from">整理版参考答案，以人卫版教材为准；' +
+            '发现错误可在设置页反馈</div>';
+        } else if (q.answerFrom) {
+          fromTag = '<div class="ans-from">依据《' + SL.esc(q.answerFrom) + '》</div>';
+        }
+        shortBody = SL.esc(q.answerText) + fromTag;
+      } else if (q.stemBroken) {
+        shortBody = '<span class="kv">这道题在原始资料里就没有完整题干（OCR 残缺），' +
+          '答案无法核对。建议直接在「教材手册」里搜关键词。</span>';
+      } else if (q.answerAt && q.answerAt.page) {
+        shortBody = '<span class="kv">本站还没整理出这道题的参考答案。' +
+          '相关内容在《' + SL.esc(q.answerAt.book || '') + '》第 ' +
+          q.answerAt.page + ' 页，' +
+          '<a href="book.html?slug=' + SL.esc(q.answerAt.slug || '') +
+          '&page=' + q.answerAt.page + '" target="_blank">翻过去看 →</a></span>';
+      } else {
+        shortBody = '<span class="kv">这道题暂未整理参考答案，' +
+          '可以先去「教材手册」搜题干里的关键词。</span>';
+      }
       body = '<div class="q-exp"><div class="q-exp-h">简答题</div><div class="q-exp-b">' +
-        (locked ? (SL.esc(q.answerText || '') || '<span class="kv">这道题没有参考答案，自己回想一遍要点即可。</span>')
+        (locked ? shortBody
                 : '<span class="kv">先在心里（或纸上）答一遍，再点下面按钮对照参考答案。</span>') +
         '</div></div>' +
         (locked ? '' : '<div style="margin-top:12px"><button class="btn primary" data-act="reveal">看参考答案</button></div>');
@@ -1624,7 +1652,12 @@
     const f = this.filter;
     const ans = SL.store.ansOf(this.bank);
     const self = this;
+    // 题干残缺（OCR 坏题 / 答案被误当题干）默认不进练习，
+    // 否则刷题时会不断撞到"题目看不懂、也没答案"的题。
+    // 想看它们：URL 加 ?broken=1（设置页有入口）。
+    const showBroken = this.filter.broken === true;
     this.list = this.all.filter(function (q) {
+      if (!showBroken && q.stemBroken) return false;
       if (f.chapter && (q.chapter || '未分类') !== f.chapter) return false;
       if (f.kind) {
         const k = SL.questionKind(q);
