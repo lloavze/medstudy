@@ -43,6 +43,7 @@
 <script src="js/core.js?v=v40"></script>
 <script src="js/kbsearch.js?v=v40"></script>
 <script src="js/store3.js?v=v40"></script>
+<script src="js/p32-table.js?v=v40"></script>
 <script src="js/cloud-ai.js?v=v40"></script>
 <script>
 (function () {
@@ -60,14 +61,16 @@
   function card(b) {
     const rd = SL.store.get(SL.store.K.read, {})[b.slug] || 0;
     const pct = b.pages ? Math.min(100, Math.round(rd * 100 / b.pages)) : 0;
+    /* 书架保留封面网格，不改成读表 —— 这里的「封面 + 版本号」是有
+       信息价值的（人卫教材的版次与书名排版本身就是识别线索），
+       改成表格反而丢掉这层。只把配色与分区头统一到 v32 系统。 */
     return '<a class="book" href="book.html?slug=' + b.slug + '">' +
       '<div class="book-cover ' + cov(b.slug) + '">' +
       '<span class="book-ed">' + (b.edition ? '第 ' + b.edition + ' 版' : '教材') + '</span>' +
       '<span class="book-nm">' + SL.esc(b.name) + '</span></div>' +
       '<div class="book-body"><span class="book-subj">' + SL.esc(b.subject) + '</span>' +
       '<div class="book-meta"><span>' + b.pages + ' 页</span><span>' + SL.fmt(Math.round(b.chars / 10000)) + ' 万字</span></div>' +
-      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="prog-t"><span>' + (pct ? '读到第 ' + rd + ' 页' : '未开始') + '</span><span>' + pct + '%</span></div>' +
+      (rd ? '<div class="p32-count" style="text-align:left;border:0">' + rd + '/' + b.pages + '</div>' : '') +
       '</div></a>';
   }
 
@@ -76,16 +79,19 @@
     if (GROUP) bs = bs.filter(function (b) { return b.group === GROUP; });
     if (KW) bs = bs.filter(function (b) { return b.name.indexOf(KW) >= 0 || b.subject.indexOf(KW) >= 0; });
     const box = document.getElementById('list');
-    if (!bs.length) { box.innerHTML = SL.empty('没有匹配的教材', '换个关键词或分组', '📕'); return; }
+    if (!bs.length) { box.innerHTML = '<div class="p32-empty">没有匹配的教材</div>'; return; }
 
     const groups = {};
     bs.forEach(function (b) { (groups[b.group] = groups[b.group] || []).push(b); });
     box.innerHTML = Object.keys(groups).map(function (g) {
       const arr = groups[g];
       const n = arr.reduce(function (a, b) { return a + b.chars; }, 0);
-      return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(g) +
-        '<span class="sec-count">' + arr.length + ' 本 · ' + SL.fmt(Math.round(n / 10000)) + ' 万字</span></h2></div>' +
-        '<div class="book-grid">' + arr.map(card).join('') + '</div>';
+      return '<div class="p32-section">' +
+        '<div class="p32-shead"><h2>' + SL.esc(g) + '</h2>' +
+        '<span class="meta">' + arr.length + ' 本 / ' + SL.fmt(Math.round(n / 10000)) + ' 万字</span>' +
+        '<span class="sp"></span></div>' +
+        '<div class="book-grid">' + arr.map(card).join('') + '</div>' +
+        '</div>';
     }).join('');
   }
 

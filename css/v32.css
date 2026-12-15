@@ -473,6 +473,86 @@ html[data-theme="dark"] select { color-scheme: dark; }
   .p32-to { display: none; }
 }
 
+/* 空状态：与读表同一套语言 */
+.p32-empty {
+  padding: 40px 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--r-ink-4);
+  border-bottom: 1px solid var(--r-rule-soft);
+}
+
+/* ============ 五·补、书架：保留封面网格，只统一语言 ============ */
+html body .book {
+  border-radius: 3px;
+  border-color: var(--r-rule);
+  background: var(--r-paper-2);
+  box-shadow: none;
+  transition: border-color .14s, transform .14s;
+}
+html body .book:hover { border-color: var(--r-accent); transform: translateY(-2px); }
+html body .book-subj { color: var(--r-ink-4); }
+html body .book-meta { color: var(--r-ink-3); font-family: var(--r-mono); font-size: 11px; }
+html body .book-cover { border-radius: 2px; }
+html[data-theme="dark"] body .book-cover { filter: brightness(.82) saturate(.9); }
+
+/* ============ 五·补二、其余列表页：把老式圆角卡片压成单据语言 ============
+   错题本、复习页、学习记录展示的是「题目列表」，不是科目列表，
+   套读表反而不合适（题干长度不可控、需要多行）。所以保留它们的
+   行结构，只把外形统一：去阴影、去大圆角、去彩色渐变，改用规则线分层。 */
+html body .wb-card,
+html body .rv-item,
+html body .hist-card,
+html body .stat-chip {
+  border-radius: 2px;
+  border-color: var(--r-rule);
+  background: var(--r-paper-2);
+  box-shadow: none;
+}
+html body .wb-card b,
+html body .rv-no {
+  font-family: var(--r-mono);
+  font-variant-numeric: tabular-nums;
+}
+html body .wb-chip,
+html body .wb-btn,
+html body .wb-sel {
+  border-radius: 2px;
+  border-color: var(--r-rule);
+  background: var(--r-paper-2);
+  color: var(--r-ink-2);
+}
+html body .wb-chip.on,
+html body .wb-btn.go {
+  background: var(--r-accent);
+  border-color: var(--r-accent);
+  color: #fff;
+}
+html[data-theme="dark"] body .wb-chip.on,
+html[data-theme="dark"] body .wb-btn.go { color: #10262b; }
+html body .rv-item { border-bottom: 1px solid var(--r-rule-soft); }
+html body .rv-tag {
+  border-radius: 2px;
+  border-color: var(--r-rule);
+  font-family: var(--r-mono);
+  font-size: 10.5px;
+  letter-spacing: .02em;
+}
+html body .rv-tag.bad { color: var(--r-bad); border-color: var(--r-bad); }
+html body .rv-tag.star { color: var(--r-warn); border-color: var(--r-warn); }
+html body .rv-stem { color: var(--r-ink); }
+/* 老式 .sec-head 兜底（bank/books 已改用 p32-shead，search 等页仍在用） */
+html body .sec-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--r-ink);
+}
+html body .sec-count { font-family: var(--r-mono); color: var(--r-ink-4); font-size: 11px; }
+html body .sec-head { border-bottom: 2px solid var(--r-rule-double); }
+html body .sec-title .dot { background: var(--r-accent); }
+
 /* ============ 六、深浅两版的外壳统一 ============ */
 html body .sh-side {
   background: var(--r-paper-3);

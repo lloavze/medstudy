@@ -50,6 +50,7 @@
 <script src="js/core.js?v=v40"></script>
 <script src="js/kbsearch.js?v=v40"></script>
 <script src="js/store3.js?v=v40"></script>
+<script src="js/p32-table.js?v=v40"></script>
 <script src="js/cloud-ai.js?v=v40"></script>
 <script>
 (function () {
@@ -66,56 +67,47 @@
 
   let IDX = null, GROUP = '', SORT = 'def', KW = '';
 
-  function card(s) {
-    const st = SL.store.stats(s.slug, s.count);
-    const pct = s.count ? Math.round(st.done * 100 / s.count) : 0;
-    const done = st.done >= s.count && s.count > 0;
-    const isPatho = s.slug === 'patho';
-    return '<a class="subj" href="subject.html?slug=' + s.slug + '">' +
-      '<div class="subj-top"><div class="subj-ico"' + (done ? ' style="background:linear-gradient(135deg,#1a7a4c,#3d9a6c)"' : '') + '>' +
-      (ICON[s.name] || s.name.charAt(0)) + '</div>' +
-      '<div style="min-width:0"><p class="subj-name">' + SL.esc(s.name) + '</p>' +
-      '<p class="subj-meta">' + s.chapters.length + ' 章 · ' + SL.fmt(s.count) + ' 题</p></div></div>' +
-      '<div class="subj-chips">' +
-      (isPatho ? '<span class="chip" style="color:var(--brand);border-color:#cfe5ea">含 376 道识图题</span>' : '') +
-      (st.wrong ? '<span class="chip" style="color:var(--bad);border-color:#f0c4c1">错题 <b style="color:var(--bad)">' + st.wrong + '</b></span>' : '') +
-      '</div>' +
-      '<div class="prog"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="prog-t"><span>' + pct + '% 完成</span><span>' + (s.count - st.done) + ' 题待刷</span></div>' +
-      '</a>';
-  }
-
+  /* 读表：与首页共用 js/p32-table.js，避免两页出现两种形状 */
   function render() {
     let subs = IDX.subjects.slice();
     if (GROUP) subs = subs.filter(function (s) { return s.group === GROUP; });
     if (KW) subs = subs.filter(function (s) { return s.name.indexOf(KW) >= 0; });
-    if (SORT === 'n') subs.sort(function (a, b) { return b.count - a.count; });
-    else if (SORT === 'prog') {
-      subs.sort(function (a, b) {
-        const pa = SL.store.stats(a.slug, a.count).done / (a.count || 1);
-        const pb = SL.store.stats(b.slug, b.count).done / (b.count || 1);
+
+    const list = document.getElementById('list');
+    if (!subs.length) {
+      list.innerHTML = '<div class="p32-empty">没有匹配的科目</div>';
+      return;
+    }
+
+    // 合成行（含统计），default 序在组件内部处理
+    let rows = SL.p32.rowsFromSubjects(subs, 'default');
+    if (SORT === 'n') {
+      rows.sort(function (a, b) { return b.count - a.count; });
+    } else if (SORT === 'prog') {
+      // 按完成比例升序：没动过的在前，方便挑新科
+      rows.sort(function (a, b) {
+        const pa = a.done / (a.count || 1);
+        const pb = b.done / (b.count || 1);
         return pa - pb || b.count - a.count;
       });
     }
 
-    const list = document.getElementById('list');
-    if (!subs.length) { list.innerHTML = SL.empty('没有匹配的科目', '换个关键词或分组'); return; }
-
-    if (SORT !== 'def' || KW) {
-      list.innerHTML = '<div class="subj-grid">' + subs.map(card).join('') + '</div>';
+    /* 筛选/排序状态下不分组，直接一张表；
+       默认态按分组分段，每段一张表 —— 与首页同一套结构。 */
+    if (SORT !== 'def' || KW || GROUP) {
+      list.innerHTML = SL.p32.table(rows);
       return;
     }
 
-    // 默认按分组
     const groups = {};
     subs.forEach(function (s) { (groups[s.group] = groups[s.group] || []).push(s); });
     list.innerHTML = Object.keys(groups).map(function (g) {
       const arr = groups[g];
       const n = arr.reduce(function (a, s) { return a + s.count; }, 0);
-      const dn = arr.reduce(function (a, s) { return a + SL.store.stats(s.slug, s.count).done; }, 0);
-      return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' + SL.esc(g) +
-        '<span class="sec-count">' + arr.length + ' 科 · ' + SL.fmt(n) + ' 题 · 已刷 ' + dn + '</span></h2></div>' +
-        '<div class="subj-grid">' + arr.map(card).join('') + '</div>';
+      const gRows = SL.p32.rowsFromSubjects(arr, 'default');
+      const dn = gRows.reduce(function (a, r) { return a + r.done; }, 0);
+      return SL.p32.section(g, arr.length + ' 项 / ' + SL.fmt(n) + ' 题' +
+        (dn ? ' / 已做 ' + dn : ''), gRows);
     }).join('');
   }
 

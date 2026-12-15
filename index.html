@@ -30,6 +30,7 @@
 <script src="js/core.js?v=v40"></script>
 <script src="js/kbsearch.js?v=v40"></script>
 <script src="js/store3.js?v=v40"></script>
+<script src="js/p32-table.js?v=v40"></script>
 <script src="js/cloud-ai.js?v=v40"></script>
 <script src="js/qr-card.js?v=v40"></script>
 <script>
@@ -139,106 +140,25 @@
     return '<div class="p32-cmd">' + cont + rev + '</div>';
   }
 
-  /* ---------- 科目读表 ---------- */
-  function tableRows(list, offset) {
-    const S3 = window.SL.store3;
-    let byBank = {};
-    try { if (S3) byBank = S3.stat().byBank || {}; } catch (e) {}
-
-    /* 一律用 store3 的 byBank 作为口径。
-       之前这里混了两套：done/right 走 SL.store.stats()（读旧的 sl:ans），
-       错题数走 store3（读 sl:v3:rec）。两套数据不同步时会出现
-       「这一行明明有错题，却显示 0 题作答」的自相矛盾。
-       store3.js 的注释写得很清楚：统计只有一个出口。 */
-    const rows = list.map(function (s, i) {
-      const b = byBank[s.slug] || {};
-      const done = b.answered || 0;
-      const right = b.right || 0;
-      return {
-        s: s, done: done, right: right,
-        pct: pct(done, s.count),
-        wrong: b.wrong || 0, due: b.due || 0,
-        touched: done > 0,
-        _i: i
-      };
-    });
-
-    // 有进度的浮上来；组内按「到期 + 错题」降序；其余保持原序
-    rows.sort(function (a, b) {
-      if (a.touched !== b.touched) return a.touched ? -1 : 1;
-      const ad = (a.due || 0) + (a.wrong || 0);
-      const bd = (b.due || 0) + (b.wrong || 0);
-      if (ad !== bd) return bd - ad;
-      return a._i - b._i;
-    });
-
-    return rows.map(function (r, i) {
-      /* 最后两栏是「进度」与「正确率」，语义必须分开，不能混用：
-           · 进度栏：只有做过才画条（0% 时不画，这是刻意的）
-           · 正确率栏：做过给百分比；没做过给题量，但要用「题」作后缀
-             并染成次要色，读者一眼能看出这不是一个比率。
-         之前把题量直接塞进正确率栏，表头写着「正确率」却显示「416 题」，
-         列义自相矛盾 —— 现在靠后缀 + 变色把两者区分开。 */
-      /* 结果栏：做过给正确率，没做过给题量（带「题」后缀 + 次要色）。
-         正确率低于 60% 染注意色 —— 这条分级规则来自化验单：
-         异常值必须能被一眼标出来，否则「0%」和「未做」会长得一样。 */
-      let res;
-      if (r.touched) {
-        const acc = Math.round(r.right * 100 / Math.max(1, r.done));
-        res = '<span class="p32-res' + (acc < 60 ? ' is-low' : '') + '">' + acc + '%</span>';
-      } else {
-        res = '<span class="p32-res is-empty">' + SL.fmt(r.s.count) + ' 题</span>';
-      }
-      /* 进度栏：只放「已做/总数」，绝对数。
-         不画条的原因：单科动辄上千题，40 题只有 3%，条画出来是 3px，
-         和「没做」几乎无法区分。绝对数 40/1264 一眼就知道做了多少，
-         而且不需要读者去比对条长。
-         百分比不放在这里 —— 它属于「结果」栏。两栏各司其职，
-         就不会出现「2/1811100%」这种两栏内容粘在一起的情况。 */
-      const mid = '<span class="p32-count">' +
-        (r.touched ? (r.done + '/' + r.s.count) : '') + '</span>';
-
-      return '<a class="p32-line" href="subject.html?slug=' + encodeURIComponent(r.s.slug) + '">' +
-        '<span class="p32-idx">' + String(i + 1).padStart(2, '0') + '</span>' +
-        '<span class="p32-name">' + esc(r.s.name) +
-          (r.wrong ? '<span class="p32-flag" title="有 ' + r.wrong + ' 道错题">↑</span>' : '') +
-        '</span>' +
-        '<span class="p32-chap">' + r.s.chapters.length + ' 章</span>' +
-        mid +
-        res +
-        '<span class="p32-to">' + arrow(10) + '</span>' +
-        '</a>';
-    }).join('');
-  }
-
+  /* ---------- 科目读表 ----------
+     渲染全部交给 js/p32-table.js（与题库页共用同一份实现）。
+     同一个数据在首页和题库页必须长得一样，否则两页之间切换会有
+     「换了站」的错觉。这里只负责分组和元信息。 */
   function sections(idx) {
-    const groups = {};
-    const order = [];
+    var groups = {};
+    var order = [];
     idx.subjects.forEach(function (s) {
       if (!groups[s.group]) { groups[s.group] = []; order.push(s.group); }
       groups[s.group].push(s);
     });
 
-    let html = '';
+    var html = '';
     order.forEach(function (gname) {
-      const list = groups[gname];
-      const n = list.reduce(function (a, x) { return a + x.count; }, 0);
-      html += '<div class="p32-section">' +
-        '<div class="p32-shead">' +
-          '<h2>' + esc(gname) + '</h2>' +
-          '<span class="meta">' + list.length + ' 项 / ' + SL.fmt(n) + ' 题</span>' +
-          '<span class="sp"></span>' +
-          '<a href="bank.html">全部</a>' +
-        '</div>' +
-        /* 列标签。末栏叫「结果」而不是「正确率」：这一栏在有作答时
-           是比率、没作答时是题量，叫「结果」才两者都自洽（化验单里
-           同一栏也既可能是一个值、也可能是「未检出」）。 */
-        '<div class="p32-cols">' +
-          '<span>#</span><span>科目</span><span>章节</span>' +
-          '<span>进度</span><span>结果</span><span></span>' +
-        '</div>' +
-        '<ul class="p32-table">' + tableRows(list) + '</ul>' +
-        '</div>';
+      var list = groups[gname];
+      var n = list.reduce(function (a, x) { return a + x.count; }, 0);
+      var rows = SL.p32.rowsFromSubjects(list, 'default');
+      html += SL.p32.section(gname, list.length + ' 项 / ' + SL.fmt(n) + ' 题',
+        rows, { more: 'bank.html' });
     });
     return html;
   }
