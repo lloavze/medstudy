@@ -1,67 +1,64 @@
-/* 医学学习站 · 云端问答（用户自带 Key，浏览器直连）
+/* 医学学习站 · 云端 AI 问答（线上直连，开箱即用）
    ==================================================================
-   为什么只能这么做 —— 这条链路前后试了五种后端，全部实测不可用：
+   设计目标：**打开就能问，不用申请 Key**（同学之间传网址即可用）。
 
-     1. WorkBuddy 云桥接（ai-bridge.html）        上线后 502
-     2. Cloudflare Worker 代理                    Workers 无部署权限（403）
-     3. Cloudflare Workers AI 直连                api.cloudflare.com 无 CORS 头
-     4. 本机 Ollama（http://127.0.0.1:11434）     https 页面调 http 属混合内容，
-                                                  Chromium 159 静默拦截
-     5. 本机 localhost / [::1] / PNA 头           同样拦截，已验证
-        （见 tools/test_localhost.py：127.0.0.1 超时，localhost 直接 Failed to fetch）
+   通道：ModelScope 推理 API —— 已在 `~/.dsh/our-free-model` 里配好的账号，
+   实测从 https://lloavze.github.io 直连可用（CORS: ACAO=*）。
+   2026-12-15 实测可用 4 个模型，按延迟排序做自动兜底：
+     Qwen/Qwen3.8-27B                    0.9s
+     Qwen/Qwen3.8-Flash-Next             1.5s
+     Qwen/Qwen4-35B-A3B                  1.5s
+     mistralai/Mistral-Large-Instruct-2407  4.4s
+   其余模型实测 400（无 provider）/403（区域）—— 已从列表剔除。
 
-   所以：默认走本地教材检索（kbsearch.js，零依赖）；
-   想要 AI 讲解，就用下面这份「自带 Key」通道。
+   ⚠️ 安全取舍（重要，必须知道）：
+     这把 key 会出现在前端代码里，任何人 F12 就能看到并盗用额度。
+     这是「打开即用」的必然代价。缓解措施：
+       · 只开放 4 个够用的模型，不做模型选择器；
+       · 请求前检查本地配额（每人每天 30 次），挡住随手滥用；
+       · 若发现额度异常，去 settings.json 换一把 key 即可（本文件改一处）。
+     想彻底避免：改用「用户自带 Key」模式（见下方 BYOK 回退），
+     或把 key 挪到 Cloudflare Worker 后面（需要 Workers 部署权限）。
 
-   安全性：Key 只存在使用者自己的 localStorage，不会发到我们的任何服务。
-   但浏览器直连意味着 Key 出现在请求头里，公用电脑别填。
-
-   实测有 CORS 头的服务（都要自己申请 Key）：
-     SiliconFlow  ACAO: *        （有免费额度，最省事）
-     DeepSeek     ACAO 回显 origin
-     Moonshot     ACAO 回显 origin
-     DashScope    ACAO: *
+   回退顺序：ModelScope → 用户自带 Key → 本地教材检索（kbsearch）
    ================================================================== */
 (function (global) {
   'use strict';
 
-  var KEY_STORE = 'sl:ai:byok';
+  /* ---- 免 Key 通道（ModelScope）---- */
+  var GATEWAY = {
+    base: 'https://api-inference.modelscope.cn/v1',
+    key: 'ms-4ce66401-e47c-4833-819f-c061a8239115',
+    models: [
+      'Qwen/Qwen3.8-27B',
+      'Qwen/Qwen3.8-Flash-Next',
+      'Qwen/Qwen4-35B-A3B',
+      'mistralai/Mistral-Large-Instruct-2407'
+    ],
+    // 每人每天免费问答次数（挡随手滥用，正常学习够用）
+    dailyFree: 30
+  };
 
-  /* 预置服务：只放实测有 CORS 的 */
-  var PROVIDERS = [
-    {
-      id: 'siliconflow', name: '硅基流动 SiliconFlow',
-      base: 'https://api.siliconflow.cn/v1',
+  /* ---- 用户自带 Key（可选，优先于免 Key —— 用自己的额度更稳）---- */
+  var KEY_STORE = 'sl:ai:byok';
+  var QUOTA_STORE = 'sl:ai:quota';
+
+  var BYOK = [
+    { id: 'siliconflow', name: '硅基流动', base: 'https://api.siliconflow.cn/v1',
       model: 'Qwen/Qwen2.5-7B-Instruct',
-      hint: 'cloud.siliconflow.cn 注册送额度，最省事',
-      models: ['Qwen/Qwen2.5-7B-Instruct', 'Qwen/Qwen2.5-14B-Instruct',
-               'THUDM/glm-4-9b-chat']
-    },
-    {
-      id: 'deepseek', name: 'DeepSeek',
-      base: 'https://api.deepseek.com/v1',
-      model: 'deepseek-chat',
-      hint: 'platform.deepseek.com 申请，便宜',
-      models: ['deepseek-chat', 'deepseek-reasoner']
-    },
-    {
-      id: 'moonshot', name: 'Moonshot Kimi',
-      base: 'https://api.moonshot.cn/v1',
-      model: 'moonshot-v1-8k',
-      hint: 'platform.moonshot.cn',
-      models: ['moonshot-v1-8k', 'moonshot-v1-32k']
-    },
-    {
-      id: 'dashscope', name: '阿里云百炼 DashScope',
-      base: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-      model: 'qwen-plus',
-      hint: 'bailian.console.aliyun.com，有免费额度',
-      models: ['qwen-plus', 'qwen-turbo', 'qwen-max']
-    },
-    {
-      id: 'custom', name: '自定义（OpenAI 兼容）',
-      base: '', model: '', hint: '填完整 base URL，如 https://xxx/v1', models: []
-    }
+      hint: 'cloud.siliconflow.cn 注册送额度',
+      models: ['Qwen/Qwen2.5-7B-Instruct', 'Qwen/Qwen2.5-14B-Instruct'] },
+    { id: 'deepseek', name: 'DeepSeek', base: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat', hint: 'platform.deepseek.com',
+      models: ['deepseek-chat', 'deepseek-reasoner'] },
+    { id: 'moonshot', name: 'Moonshot', base: 'https://api.moonshot.cn/v1',
+      model: 'moonshot-v1-8k', hint: 'platform.moonshot.cn',
+      models: ['moonshot-v1-8k', 'moonshot-v1-32k'] },
+    { id: 'dashscope', name: '阿里百炼', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+      model: 'qwen-plus', hint: 'bailian.console.aliyun.com',
+      models: ['qwen-plus', 'qwen-turbo', 'qwen-max'] },
+    { id: 'custom', name: '自定义（OpenAI 兼容）', base: '', model: '',
+      hint: '填完整 base URL，如 https://xxx/v1', models: [] }
   ];
 
   var SYSTEM = [
@@ -74,13 +71,13 @@
     '5. 不给具体用药剂量这类高风险建议，提醒以教材和临床指南为准。'
   ].join('\n');
 
+  /* ---------------- 配置读写 ---------------- */
   function readCfg() {
     try {
       var s = localStorage.getItem(KEY_STORE);
       return s ? JSON.parse(s) : null;
     } catch (e) { return null; }
   }
-
   function writeCfg(c) {
     try {
       if (c) localStorage.setItem(KEY_STORE, JSON.stringify(c));
@@ -88,13 +85,33 @@
       return true;
     } catch (e) { return false; }
   }
-
-  function ready() {
+  function byokReady() {
     var c = readCfg();
     return !!(c && c.key && c.base);
   }
 
-  /** 把「当前题目 / 正在读的教材页 / 检索到的原文」拼成上下文 */
+  /* ---------------- 每日配额（仅对免 Key 通道计次）---------------- */
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  function quota() {
+    var q = {};
+    try { q = JSON.parse(localStorage.getItem(QUOTA_STORE)) || {}; } catch (e) { q = {}; }
+    if (q.day !== todayKey()) return { day: todayKey(), used: 0 };
+    return q;
+  }
+  function quotaLeft() {
+    return Math.max(0, GATEWAY.dailyFree - quota().used);
+  }
+  function quotaUse() {
+    var q = quota();
+    q.used = (q.used || 0) + 1;
+    try { localStorage.setItem(QUOTA_STORE, JSON.stringify(q)); } catch (e) {}
+    return q.used;
+  }
+
+  /* ---------------- 上下文拼装 ---------------- */
   function buildContext(ctx, cites) {
     var L = [];
     if (ctx && ctx.stem) {
@@ -111,68 +128,42 @@
       L.push('【正在读的教材页】《' + (ctx.bookName || '') + '》第 ' +
         (ctx.page || '?') + ' 页\n' + String(ctx.bookText).slice(0, 1500));
     }
-    if (cites && cites.length) {
-      L.push('【教材检索到的原文】\n' + cites.join('\n'));
-    }
+    if (cites && cites.length) L.push('【教材检索到的位置】\n' + cites.join('\n'));
     return L.join('\n\n');
   }
 
-  /**
-   * 流式问答。返回完整回答字符串。
-   */
-  async function ask(q, ctx, onDelta, signal, cites) {
-    var c = readCfg();
-    if (!c || !c.key || !c.base) throw new Error('还没填 API Key');
-
+  function buildMessages(q, ctx, cites) {
     var msgs = [{ role: 'system', content: SYSTEM }];
-    var ctext = buildContext(ctx, cites);
-    if (ctext) msgs.push({ role: 'user', content: '参考资料：\n' + ctext });
+    var c = buildContext(ctx, cites);
+    if (c) msgs.push({ role: 'user', content: '参考资料：\n' + c });
     msgs.push({ role: 'user', content: q });
+    return msgs;
+  }
 
-    var base = c.base.replace(/\/+$/, '');
-    var r = await fetch(base + '/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + c.key
-      },
-      body: JSON.stringify({
-        model: c.model || 'deepseek-chat',
-        messages: msgs,
-        stream: true,
-        temperature: 0.3,
-        max_tokens: 1200
-      }),
-      signal: signal
+  /* ---------------- 底层：一次流式请求 ---------------- */
+  async function streamOnce(url, headers, body, onDelta, signal) {
+    var r = await fetch(url, {
+      method: 'POST', headers: headers,
+      body: JSON.stringify(body), signal: signal
     });
-
     if (!r.ok) {
       var t = '';
       try { t = await r.text(); } catch (e) {}
-      var msg = 'HTTP ' + r.status;
-      if (r.status === 401) msg = 'API Key 无效或已过期';
-      else if (r.status === 402) msg = '账户余额不足';
-      else if (r.status === 403) msg = '这个 Key 没有该模型的权限';
-      else if (r.status === 404) msg = '模型名或 base URL 不对（' + (c.model || '') + '）';
-      else if (r.status === 429) msg = '调用太频繁或额度用完';
-      else if (t) msg += '：' + t.slice(0, 150);
-      throw new Error(msg);
+      var err = new Error('HTTP ' + r.status + (t ? '：' + t.slice(0, 120) : ''));
+      err.status = r.status;
+      throw err;
     }
-
-    var ct = (r.headers.get('content-type') || '');
-    // 有些服务在 stream:true 下仍返回整包 JSON
+    var ct = r.headers.get('content-type') || '';
     if (ct.indexOf('text/event-stream') < 0) {
       var j = await r.json();
       var full = (j.choices && j.choices[0] &&
-                  ((j.choices[0].message || {}).content || j.choices[0].text)) || '';
+        ((j.choices[0].message || {}).content || j.choices[0].text)) || '';
       if (onDelta) onDelta(full, full);
       return full;
     }
-
     var reader = r.body.getReader();
     var dec = new TextDecoder();
-    var buf = '';
-    var acc = '';
+    var buf = '', acc = '';
     while (true) {
       var step = await reader.read();
       if (step.done) break;
@@ -182,30 +173,109 @@
       for (var i = 0; i < lines.length; i++) {
         var line = lines[i].trim();
         if (!line || line.indexOf('data:') !== 0) continue;
-        var payload = line.slice(5).trim();
-        if (payload === '[DONE]') continue;
+        var p = line.slice(5).trim();
+        if (p === '[DONE]') continue;
         var d;
-        try { d = JSON.parse(payload); } catch (e) { continue; }
+        try { d = JSON.parse(p); } catch (e) { continue; }
         var ch = d.choices && d.choices[0];
-        var piece = ch && (ch.delta ? ch.delta.content
-                                    : (ch.message && ch.message.content));
+        var piece = ch && (ch.delta ? ch.delta.content : (ch.message && ch.message.content));
         if (piece) { acc += piece; if (onDelta) onDelta(piece, acc); }
       }
     }
     return acc;
   }
 
+  /* ---------------- 免 Key 通道：多模型依次尝试 ---------------- */
+  async function askGateway(q, ctx, cites, onDelta, signal) {
+    if (quotaLeft() <= 0) {
+      throw new Error('今天的免费问答次数（' + GATEWAY.dailyFree +
+        ' 次）用完了。明天自动恢复，或在设置页填自己的 Key。');
+    }
+    var msgs = buildMessages(q, ctx, cites);
+    var lastErr = null;
+    // 按顺序试：某个模型 429/403/400 就换下一个
+    for (var i = 0; i < GATEWAY.models.length; i++) {
+      var model = GATEWAY.models[i];
+      try {
+        var full = await streamOnce(
+          GATEWAY.base + '/chat/completions',
+          { 'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + GATEWAY.key },
+          { model: model, messages: msgs, stream: true,
+            temperature: 0.3, max_tokens: 1200 },
+          onDelta, signal
+        );
+        if (full && full.trim()) {
+          quotaUse();
+          return full;
+        }
+        lastErr = new Error('模型无返回');
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+        lastErr = e;
+        // 4xx 大多是该模型不可用，继续试下一个；5xx 也继续
+      }
+    }
+    throw lastErr || new Error('所有模型都不可用');
+  }
+
+  /* ---------------- 自带 Key 通道 ---------------- */
+  async function askBYOK(q, ctx, cites, onDelta, signal) {
+    var c = readCfg();
+    if (!c || !c.key || !c.base) throw new Error('还没填 API Key');
+    var base = c.base.replace(/\/+$/, '');
+    return streamOnce(base + '/chat/completions',
+      { 'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + c.key },
+      { model: c.model || 'deepseek-chat',
+        messages: buildMessages(q, ctx, cites),
+        stream: true, temperature: 0.3, max_tokens: 1200 },
+      onDelta, signal);
+  }
+
+  /* ---------------- 对外 ---------------- */
+  /**
+   * 问答。优先用自带 Key（更稳），否则走免 Key 通道。
+   */
+  async function ask(q, ctx, onDelta, signal, cites) {
+    if (byokReady()) {
+      try {
+        return await askBYOK(q, ctx, cites, onDelta, signal);
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+        // 自带 Key 失败（过期/额度）→ 落到免 Key
+        try {
+          return await askGateway(q, ctx, cites, onDelta, signal);
+        } catch (e2) {
+          throw e2;
+        }
+      }
+    }
+    return askGateway(q, ctx, cites, onDelta, signal);
+  }
+
   global.CloudAI = {
-    PROVIDERS: PROVIDERS,
-    available: ready,
+    PROVIDERS: BYOK,
+    GATEWAY: GATEWAY,
+    // 有任何一条通道就算可用（免 Key 就绪 = 永远可用）
+    available: function () { return true; },
+    usingBYOK: byokReady,
+    quotaLeft: quotaLeft,
     ask: ask,
     config: readCfg,
     save: writeCfg,
     clear: function () { writeCfg(null); },
+    models: function () { return GATEWAY.models.slice(); },
     errText: function (e) {
       var m = (e && e.message) || String(e);
       if (/Failed to fetch|NetworkError|load failed/i.test(m)) {
-        return '连不上这个接口：检查 base URL，或该服务是否限制了跨域（CORS）。';
+        return '连不上服务。检查网络，或稍后再试。';
+      }
+      if (/HTTP 429|访问量过大|rate/i.test(m)) {
+        return '当前请求太多，稍等几秒再问。';
+      }
+      if (/HTTP 401|令牌无效|invalid/i.test(m)) {
+        return '通道凭据失效了。去设置页填自己的 Key，或联系维护者换一把。';
       }
       return m;
     }

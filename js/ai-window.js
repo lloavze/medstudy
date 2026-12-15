@@ -263,8 +263,10 @@
     i.className = state.effective === 'ai' ? 'ai' : 'search';
     let txt;
     if (state.effective === 'ai') {
-      const cfg = window.CloudAI && CloudAI.config ? CloudAI.config() : null;
-      txt = '模型 · ' + ((cfg && cfg.model) || '已就绪');
+      const byok = window.CloudAI && CloudAI.usingBYOK && CloudAI.usingBYOK();
+      const left = window.CloudAI && CloudAI.quotaLeft ? CloudAI.quotaLeft() : null;
+      txt = byok ? '自己的 Key · 已就绪'
+                 : ('AI 助手 · 今日剩 ' + left + ' 次');
     } else {
       txt = h.kb ? ('教材 ' + h.kbChunks + ' 页 · 检索') : '检索模式';
     }
@@ -293,11 +295,14 @@
     // 提示
     let tip = '';
     if (state.effective === 'ai') {
-      tip = h.kb ? '' : '教材索引还没载入，回答不会引用原文。';
+      const byok = window.CloudAI && CloudAI.usingBYOK && CloudAI.usingBYOK();
+      const left = window.CloudAI && CloudAI.quotaLeft ? CloudAI.quotaLeft() : 0;
+      if (!h.kb) tip = '教材索引还没载入，回答不会引用原文。';
+      else if (!byok && left <= 0) {
+        tip = '今天的免费次数用完了。想继续问，去设置页填一个自己的 API Key。';
+      }
     } else {
-      tip = h.cloud
-        ? '当前是检索模式。已填 API Key，点上方「问答」可让模型解释检索到的内容。'
-        : '检索模式：直接搜 31 本教材全文 + 题库。想要 AI 讲解，去设置页填一个 API Key。';
+      tip = '检索模式：直接搜 31 本教材全文 + 题库。';
     }
     el.tip.textContent = tip;
     el.tip.classList.toggle('on', !!tip);
@@ -369,12 +374,11 @@
     return L.join('\n');
   }
 
-  /* ---------- 问答（流式，用户自带 Key） ---------- */
+  /* ---------- 问答（流式；免 Key 通道，失败了落回自带 Key） ---------- */
   async function ask(question) {
     if (state.busy) return;
     if (!(window.CloudAI && CloudAI.available())) {
-      sysMsg('还没有填 API Key。去「设置」页填一个（DeepSeek / 硅基流动 都行），' +
-             '或者直接用检索模式搜教材。');
+      sysMsg('AI 通道没加载成功，可以先按回车用检索模式搜教材。');
       return;
     }
     state.busy = true;
@@ -505,7 +509,15 @@
     const v = el.inp.value.trim();
     if (!v) return;
     el.inp.value = '';
-    if (state.effective === 'ai') ask(v); else search(v);
+    // AI 通道现在免 Key 常开，但「慢性阻塞性肺疾病」这种词更该走教材检索。
+    // 判据：像问句（问号/疑问词/长度大）就问 AI，否则先检索教材。
+    if (state.mode === 'search') { search(v); return; }
+    if (state.mode === 'ai') { ask(v); return; }
+    // auto：问句问 AI，关键词先检索
+    const looksQuestion = /[？?]/.test(v) ||
+      /^(什么|为什么|怎么|如何|哪|是否|能否|解释|说明|简述|列举|比较|区别|机制|原理|我)/.test(v) ||
+      v.length > 24;
+    if (looksQuestion) ask(v); else search(v);
   }
 
   /* ---------- 拖动 / 缩放 ---------- */
