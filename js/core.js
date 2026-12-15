@@ -1241,9 +1241,19 @@
         lb.open(btn.dataset.src, btn.dataset.cap || '');
         return;
       }
+      // 图选项用 cover 铺满，长图会被裁；按住图右上角的放大钮只看大图、不选中。
+      // 这里用「shift/alt 点击」或点中角标区域触发，避免和外层 button 的选中冲突。
+      const picImg = e.target.closest('.pic-opt img');
+      if (picImg && (e.shiftKey || e.altKey || e.metaKey)) {
+        e.preventDefault();
+        e.stopPropagation();
+        lb.open(picImg.dataset.zoomSrc || picImg.src,
+                picImg.closest('.pic-opt').querySelector('.pic-cap')?.textContent || '');
+        return;
+      }
       const img = e.target.closest('.q-imgs img, .imgcard img, .fig-stage img');
       if (img) lb.open(img.src, img.getAttribute('data-cap') || img.alt || '');
-    });
+    }, true);
   };
 
   /* ---------------- 题目笔记 / 复制链接 ---------------- */
@@ -1384,11 +1394,17 @@
       return '<button type="button" class="' + cls.join(' ') + '" data-act="pick-img" data-i="' + i + '"' +
         (locked ? ' disabled' : '') + '>' +
         '<span class="pic-badge">' + SL.esc(key) + '</span>' + tick +
-        '<img src="' + SL.esc(o.image) + '" alt="候选图 ' + SL.esc(key) + '" loading="lazy" decoding="async">' +
+        '<img src="' + SL.esc(o.image) + '" alt="候选图 ' + SL.esc(key) +
+          '" loading="lazy" decoding="async" data-zoom-src="' + SL.esc(o.image) + '">' +
         '<span class="pic-cap">' + SL.esc(o.name || ('候选 ' + key)) + '</span>' +
         '</button>';
     }).join('');
-    return '<div class="pic-grid">' + html + '</div>';
+    // 图选项用 cover 铺满，长图会被裁；每个选项角上给一个独立的放大按钮，
+    // 点它只看大图、不选中（选中是点图本身）。
+    return '<div class="pic-grid">' + html.replace(
+      /(<button type="button" class="pic-opt[^"]*" data-act="pick-img" data-i="(\d+)")/g,
+      '$1 data-piczoom="$2"'
+    ) + '</div>';
   };
 
   /** 题目分类：大体/镜下/配对/四图/单图/纯文字（跨题库通用） */
@@ -1562,7 +1578,9 @@
         (locked ? '' : '<div style="margin-top:12px"><button class="btn primary" data-act="reveal">看参考答案</button></div>');
     }
 
-    // 图在上、题干在下：识图是图当主角
+    // 识图题：题干在上、图片在下。
+    // 原来是「图在上、题干在下」，看图前不知道该看什么；
+    // 判读的正确顺序是先读题（看什么病变）再看图（找对应形态）。
     const stem = '<div class="q-stem">' + SL.esc(q.stem || '') + '</div>';
     const pics = SL.qImgs(q, { locked: locked, picked: rec.picked || rec._sel });
 
@@ -1573,7 +1591,7 @@
       '<button class="q-icon-btn" data-act="copy" title="复制本题链接">🔗</button>' +
       '<button class="q-icon-btn known' + (known ? ' on' : '') + '" data-act="known" title="标为熟悉 (K)">✓</button>' +
       '</div>' +
-      pics + stem + body +
+      (isPicQ ? stem + pics + body : pics + stem + body) +
       (locked ? SL.expHTML(q, rec) : '') +
       '</article>';
   };

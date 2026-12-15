@@ -5,12 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>刷题 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v28">
-<link rel="stylesheet" href="css/v28.css?v=v28">
+<link rel="stylesheet" href="css/app.css?v=v29">
+<link rel="stylesheet" href="css/v28.css?v=v29">
+<link rel="stylesheet" href="css/v29-patho.css?v=v29">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v28"></script>
+<script src="js/shell.js?v=v29"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -64,11 +65,11 @@
 
 <!-- 模拟考试设置 -->
 
-<script src="js/vendor/panzoom.js?v=v28"></script>
-<script src="js/core.js?v=v28"></script>
-<script src="js/kbsearch.js?v=v28"></script>
-<script src="js/store3.js?v=v28"></script>
-<script src="js/cloud-ai.js?v=v28"></script>
+<script src="js/vendor/panzoom.js?v=v29"></script>
+<script src="js/core.js?v=v29"></script>
+<script src="js/kbsearch.js?v=v29"></script>
+<script src="js/store3.js?v=v29"></script>
+<script src="js/cloud-ai.js?v=v29"></script>
 <script>
 (function () {
   'use strict';
@@ -147,14 +148,19 @@
 
   function sheet() {
     const ans = SL.store.ansOf(BANK);
-    let done = 0, right = 0, wrong = 0, marked = 0;
+    let done = 0, right = 0, wrong = 0, marked = 0, seen = 0;
     $('sheetGrid').innerHTML = quiz.list.map(function (q, i) {
       const a = ans[q.id];
       const cls = ['sheet-cell'];
       if (i === idx) cls.push('cur');
       if (a && a.picked && a.picked.length) {
         done++;
-        if (a.ok) { cls.push('right'); right++; } else { cls.push('wrong'); wrong++; }
+        // ok 有三态：true 对 / false 错 / null 只是"看过答案"。
+        // 原来用 if (a.ok) 二分会把 null 也算成错，
+        // 导致简答题点「看参考答案」后答题卡显示"1 错"，污染正确率。
+        if (a.ok === true) { cls.push('right'); right++; }
+        else if (a.ok === false) { cls.push('wrong'); wrong++; }
+        else { cls.push('seen'); seen++; }
       }
       if (SL.store.has(K.mark, BANK, q.id)) { cls.push('mark'); marked++; }
       return '<div class="' + cls.join(' ') + '" data-i="' + i + '" title="第 ' + (i + 1) + ' 题">' +
@@ -165,6 +171,7 @@
     const parts = [];
     parts.push(done + '/' + total);
     if (wrong) parts.push(wrong + '错');
+    if (seen) parts.push(seen + '看过');
     if (marked) parts.push(marked + '收藏');
     $('sheetStat').textContent = '(' + parts.join(' ') + ')';
   }
@@ -777,6 +784,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v28"></script>
+<script src="js/ai-window.js?v=v29"></script>
 </body>
 </html>
