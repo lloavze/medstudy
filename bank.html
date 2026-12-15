@@ -119,15 +119,20 @@
       // 以前写成 IDX.total + IDX.patho，把已并入病理学的 816 道识图题算了两遍。
       const total = IDX.total;
 
+      /* 顶部元信息：原来这里是 6 个彩色统计卡（科目/题目/已刷/正确率/收藏/错题），
+         和下面的读表语言冲突，而且「已刷 / 正确率」这种进度判词用户明确
+         说过不要。改成一条紧凑的报告头 —— 只留中性事实（总量）与两个
+         可跳转的入口（收藏 / 错题），与首页 .p32-masthead 同一形状。 */
+      const st3 = window.SL.store3 ? SL.store3.stat() : { marked: 0, wrong: 0 };
       document.getElementById('stats').innerHTML =
-        '<span class="stat-chip brand">科目 <b>' + IDX.subjects.length + '</b></span>' +
-        '<span class="stat-chip brand">题目 <b>' + SL.fmt(total) + '</b></span>' +
-        '<span class="stat-chip accent">已刷 <b>' + SL.fmt(g.done) + '</b></span>' +
-        '<span class="stat-chip accent">正确率 <b>' + (g.done ? g.acc + '%' : '—') + '</b></span>' +
-        '<a class="stat-chip link" href="review.html?r=marked">收藏 <b>' +
-          (window.SL.store3 ? SL.store3.stat().marked : 0) + '</b> ›</a>' +
-        '<a class="stat-chip link" href="review.html?r=wrong">错题 <b>' +
-          (window.SL.store3 ? SL.store3.stat().wrong : 0) + '</b> ›</a>';
+        '<div class="p32-masthead">' +
+          '<span class="id">题库</span>' +
+          '<span>' + IDX.subjects.length + ' 科</span>' +
+          '<span class="sep"></span>' +
+          '<span class="date">' + SL.fmt(total) + ' 题</span>' +
+          '<a href="review.html?r=marked" style="color:inherit;letter-spacing:inherit">收藏 ' + st3.marked + '</a>' +
+          '<a href="review.html?r=wrong" style="color:inherit;letter-spacing:inherit">错题 ' + st3.wrong + '</a>' +
+        '</div>';
       const gnames = [];
       IDX.subjects.forEach(function (s) { if (gnames.indexOf(s.group) < 0) gnames.push(s.group); });
       document.getElementById('segGroup').innerHTML =
