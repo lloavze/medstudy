@@ -5,54 +5,88 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>搜索 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v40">
-<link rel="stylesheet" href="css/v28.css?v=v40">
-<link rel="stylesheet" href="css/v29-patho.css?v=v40">
-<link rel="stylesheet" href="css/v30.css?v=v40">
-<link rel="stylesheet" href="css/v31.css?v=v40">
-<link rel="stylesheet" href="css/v32.css?v=v40">
+<link rel="stylesheet" href="css/app.css?v=v42">
+<link rel="stylesheet" href="css/v28.css?v=v42">
+<link rel="stylesheet" href="css/v29-patho.css?v=v42">
+<link rel="stylesheet" href="css/v30.css?v=v42">
+<link rel="stylesheet" href="css/v31.css?v=v42">
+<link rel="stylesheet" href="css/v32.css?v=v42">
+<link rel="stylesheet" href="css/v34.css?v=v42">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v40"></script>
+<script src="js/shell.js?v=v42"></script>
 </head>
-<body>
+<body data-page="search">
 <header id="nav"></header>
 
 <main class="wrap page">
-  <nav class="crumb"><a href="index.html">首页</a><span class="sep">/</span><span class="cur">搜索</span></nav>
-
-  <div class="page-head">
-    <h1 class="page-title">搜索</h1>
-    <div class="toolbar" style="margin-top:14px">
-      <input class="tb-input" id="q" type="search" placeholder="输入关键词，如「心肌梗死」「糖酵解」" style="flex:1;min-width:240px;height:38px">
-      <button class="btn primary" id="btn" style="height:38px">搜索</button>
-    </div>
-    <div class="stat-row" id="stats"></div>
+  <div class="p32-masthead">
+    <span class="id">SEARCH</span>
+    <span>全文检索</span>
+    <span class="sep"></span>
+    <span class="date" id="mastDate"></span>
   </div>
 
-  <div id="res"><div class="empty"><div class="empty-ico">⌕</div>
-    <p class="empty-t">输入关键词开始搜索</p>
-    <p class="empty-s">会同时检索题库与教材全文</p></div></div>
+  <!-- 查询区：单据的「受检项目」栏 -->
+  <div class="p34-query">
+    <input id="q" type="search" placeholder="输入关键词，如「心肌梗死」「糖酵解」"
+           autocomplete="off" spellcheck="false" aria-label="搜索关键词">
+    <button id="btn" type="button">检索</button>
+  </div>
+
+  <div id="stats"></div>
+  <div id="res"></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v40"></script>
-<script src="js/core.js?v=v40"></script>
-<script src="js/kbsearch.js?v=v40"></script>
-<script src="js/store3.js?v=v40"></script>
-<script src="js/p32-table.js?v=v40"></script>
-<script src="js/cloud-ai.js?v=v40"></script>
+<script src="js/vendor/panzoom.js?v=v42"></script>
+<script src="js/core.js?v=v42"></script>
+<script src="js/kbsearch.js?v=v42"></script>
+<script src="js/store3.js?v=v42"></script>
+<script src="js/p32-table.js?v=v42"></script>
+<script src="js/cloud-ai.js?v=v42"></script>
 <script>
+/* ==================================================================
+   搜索页 = 一份检索报告单
+   ==================================================================
+   结构说明：
+     查询区（受检项目）→ 教材原文命中表 → 题库题目命中表
+     两类结果用同一套栏位：序号 / 命中内容 / 命中处数 / 相关度。
+     因为它们本质上都是「一条命中」，只是来源不同，不该长成两个样子。
+
+   为什么不像其它站那样做「结果卡片」：
+     搜索的读法是「扫一眼标题 → 判断是不是我要的 → 点进去」。
+     卡片会为了好看而加内边距、图标、圆角，把可扫读的行数砍掉一半。
+     表格能在一屏里给出更多候选，而且相关度可以右对齐竖向比较。
+
+   保留的关键取舍（v33 之前的判断，仍然成立）：
+     · 教材结果先出，题库结果后台补，绝不互相阻塞
+     · 不编造教材摘要（人卫 PDF 里 98% 的页没有编号标题，
+       硬取页首只会得到句中残句），如实给书名 + 页码 + 命中处数
+   ================================================================== */
 (function () {
   'use strict';
   SL.mountNav('');
   const $ = function (id) { return document.getElementById(id); };
-  const K = SL.store.K;
+
+  // 报告头日期
+  (function () {
+    const d = new Date(), pad = function (n) { return String(n).padStart(2, '0'); };
+    $('mastDate').textContent = d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+  })();
+
+  function arrow(sz) {
+    const s = sz || 10;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" ' +
+      'aria-hidden="true" style="flex:none"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+  }
 
   function hl(t, kw) {
     const e = SL.esc(t);
     if (!kw) return e;
-    return e.replace(new RegExp('(' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'), '<mark>$1</mark>');
+    return e.replace(new RegExp('(' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi'),
+      '<mark>$1</mark>');
   }
 
   function snippet(t, kw, n) {
@@ -62,10 +96,72 @@
     return (s > 0 ? '…' : '') + t.slice(s, s + n) + (s + n < t.length ? '…' : '');
   }
 
+  /* 相关度分档：只有三档，对应化验单的分级语义 */
+  function scoreClass(sc) {
+    if (sc >= 6) return ' is-hi';
+    if (sc >= 3) return ' is-mid';
+    return ' is-lo';
+  }
+
+  function loadingRow(text) {
+    return '<div class="p34-loading"><i></i><i></i><i></i><span>' + text + '</span></div>';
+  }
+
+  /* ---------- 结果表：两类结果共用视觉骨架，但列数不同 ----------
+     教材命中能给出「相关度分」，值得占一栏（可排序、可分档）。
+     题库命中只有「题型」这一个短值，硬凑两栏会逼出空栏或截断。
+     所以：
+       教材 → 序号 / 命中内容 / 命中处数 / 相关度   （5 栏）
+       题库 → 序号 / 命中内容 / 题型               （4 栏）
+     同一套行高、分隔线、悬停反馈，列数按信息量定。 */
+  function table(rows, opt) {
+    opt = opt || {};
+    if (!rows.length) return '';
+    const isQ = opt.mode === 'q';
+    const cls = isQ ? ' is-q' : '';
+
+    const headHTML = isQ
+      ? '<div class="p34-cols is-q">' +
+          '<span>#</span><span>命中内容</span><span>题型</span><span></span>' +
+        '</div>'
+      : '<div class="p34-cols">' +
+          '<span>#</span><span>命中内容</span><span>命中处数</span><span>相关度</span><span></span>' +
+        '</div>';
+
+    return headHTML +
+      '<ul class="p34-table">' + rows.map(function (r, i) {
+        const last = isQ
+          ? '<span class="p34-num">' + r.meta + '</span>'
+          : '<span class="p34-num">' + r.meta + '</span>' +
+            '<span class="p34-score' + (r.score != null ? scoreClass(r.score) : ' is-lo') + '">' +
+              (r.score != null ? Math.round(r.score * 10) / 10 : '—') + '</span>';
+        return '<li class="p34-line' + cls + '" tabindex="0" data-href="' + r.href + '">' +
+          '<span class="p34-idx">' + String(i + 1).padStart(2, '0') + '</span>' +
+          '<div class="p34-main">' +
+            '<p class="p34-title">' + r.title + '</p>' +
+            (r.src ? '<p class="p34-src">' + r.src + '</p>' : '') +
+          '</div>' +
+          last +
+          '<span class="p34-to">' + arrow() + '</span>' +
+          '</li>';
+      }).join('') + '</ul>';
+  }
+
+  function head(title, meta, more) {
+    return '<div class="p34-head">' +
+      '<h2>' + SL.esc(title) + '</h2>' +
+      '<span class="meta">' + meta + '</span>' +
+      '<span class="sp"></span>' +
+      (more ? '<a href="' + more.href + '">' + more.text + '</a>' : '') +
+      '</div>';
+  }
+
   async function run(kw) {
     if (!kw) return;
-    $('res').innerHTML = SL.skeleton(3);
+    $('stats').innerHTML = '';
+    $('res').innerHTML = loadingRow('检索教材原文…');
     const T0 = Date.now();
+
     try {
       /* ---------- 第一段：教材检索（唯一主结果，先出） ---------- */
       let kbHits = [];
@@ -74,49 +170,50 @@
       } catch (e) { kbHits = []; }
 
       const kbMs = Date.now() - T0;
+
+      /* 报告头式的统计：只给中性事实，不写「用时」这种工程师指标
+         作为主信息 —— 放到下方 note 里作为补充。 */
       $('stats').innerHTML =
-        '<span class="stat-chip brand">教材页命中 <b>' + kbHits.length + '</b></span>' +
-        '<span class="stat-chip">教材用时 <b>' + kbMs + 'ms</b></span>' +
-        '<span class="stat-chip" id="qStat">题库检索中…</span>';
+        '<div class="p32-masthead" style="margin-top:22px">' +
+          '<span class="id">结果</span>' +
+          '<span>「' + SL.esc(kw) + '」</span>' +
+          '<span class="sep"></span>' +
+          '<span class="date" id="qStat">题库检索中…</span>' +
+        '</div>';
+
+      const zoneQ = '<div id="qZone">' + loadingRow('检索题库…') + '</div>';
 
       if (kbHits.length) {
-        $('res').innerHTML = renderKb(kbHits, kw) +
-          '<div id="qZone"></div>';
+        const rows = kbHits.map(function (h) {
+          return {
+            href: 'book.html?slug=' + h.slug + '&page=' + h.page + '&q=' + encodeURIComponent(kw),
+            title: SL.esc(h.name) + ' <span style="color:var(--r-ink-4)">第 ' + h.page + ' 页</span>',
+            /* src 只放「命中位置」这一条信息。命中处数已经在右侧数值栏，
+               这里再写一遍是重复 —— 一行里同一个数字出现两次是噪音。 */
+            src: '<span>' + SL.esc(kw) + '</span>',
+            meta: h.hits + ' 处',
+            score: h.score
+          };
+        });
+        $('res').innerHTML =
+          head('教材原文', kbHits.length + ' 页命中', { href: 'books.html', text: '教材手册' }) +
+          table(rows, { mode: 'kb' }) +
+          '<p class="p34-note">教材检索用时 <b>' + kbMs + 'ms</b>。' +
+          '点任意一行直达该页并高亮原文。</p>' +
+          zoneQ;
       } else {
-        $('res').innerHTML = '<div id="qZone"></div>';
+        $('res').innerHTML =
+          head('教材原文', '0 页命中', { href: 'books.html', text: '教材手册' }) +
+          '<p class="p34-note">教材里没有命中「' + SL.esc(kw) + '」。' +
+          '换个教材里的正式术语再试，或直接去教材手册翻。</p>' +
+          zoneQ;
       }
 
-      /* ---------- 第二段：题库检索（后台补，绝不阻塞教材结果） ----------
-         之前是逐科目等全量题库，线上实测拖着整页 108 秒。
-         现在教材先出，题库结果到了再插进 #qZone，超时就放弃。 */
+      /* ---------- 第二段：题库检索（后台补，绝不阻塞教材结果） ---------- */
       searchQuestions(kw, T0);
     } catch (e) {
       $('res').innerHTML = SL.fail(e);
     }
-  }
-
-  /** 教材命中区块
-     *  不编摘要：人卫 PDF 里 98% 的页没有编号标题，硬取页首只会得到
-     *  "②成人每日剂量不超过2g；" 这种句中残句，反而误导。
-     *  这里如实给书名 + 页码 + 命中处数，点开直接高亮原文。 */
-  function renderKb(kbHits, kw) {
-    if (!kbHits.length) {
-      return '<div class="tip"><span class="ic">ℹ</span><div>教材里没有命中「' +
-        SL.esc(kw) + '」。可以换个教材里的正式术语再试，或直接去「教材手册」翻。</div></div>';
-    }
-    return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>教材原文' +
-      '<span class="sec-count">' + kbHits.length + ' 页</span></h2>' +
-      '<a class="sec-more" href="books.html">教材手册 →</a></div>' +
-      '<div class="chap-list">' + kbHits.map(function (h, i) {
-        return '<div class="chap" data-href="book.html?slug=' + h.slug +
-          '&page=' + h.page + '&q=' + encodeURIComponent(kw) + '">' +
-          '<div class="chap-no">' + (i + 1) + '</div>' +
-          '<div class="chap-body"><p class="chap-name">' +
-          SL.esc(h.name) + '　第 ' + h.page + ' 页</p>' +
-          '<p class="chap-meta"><span>命中 ' + h.hits + ' 处</span>' +
-          '<span>' + Math.round(h.score * 10) / 10 + ' 分</span></p></div>' +
-          '<span class="chap-arrow">›</span></div>';
-      }).join('') + '</div>';
   }
 
   /** 题库检索：只扫已经载入 + 前几个科目，12 秒硬封顶 */
@@ -127,7 +224,6 @@
     try {
       const idx = await SL.index();
       total = (idx.subjects || []).length;
-      // 有头像/题目多的科目排前面意义不大，直接按索引顺序扫，扫到够就停
       for (const s of idx.subjects) {
         if (Date.now() - T0 > 12000) break;
         if (qHits.length >= 120) break;
@@ -155,43 +251,58 @@
     const ms = Date.now() - T0;
 
     if (qStat) {
-      qStat.innerHTML = '题目命中 <b>' + qHits.length + '</b>' +
-        '（扫了 ' + done + '/' + total + ' 科 · ' + ms + 'ms）';
+      qStat.textContent = '题目 ' + qHits.length + ' 条 · ' + done + '/' + total + ' 科 · ' + ms + 'ms';
     }
     if (!zone) return;
+
     if (!qHits.length) {
-      zone.innerHTML = '<p style="font-size:13px;color:var(--ink-4);margin:18px 0 0">' +
-        '题库里没有命中（只扫了前 ' + done + ' 个科目，' + ms + 'ms 内）。' +
-        '教材结果已经完整。</p>';
+      zone.innerHTML = head('题库题目', '0 条命中', null) +
+        '<p class="p34-note">题库里没有命中。本次只扫了前 <b>' + done + '</b> 个科目' +
+        '（<b>' + ms + 'ms</b> 内）。教材结果已经完整。</p>';
       return;
     }
+
     const groups = {};
     qHits.forEach(function (h) { (groups[h.s.slug] = groups[h.s.slug] || []).push(h); });
+
     zone.innerHTML = Object.keys(groups).map(function (slug) {
       const arr = groups[slug];
       const s = arr[0].s;
-      return '<div class="sec-head"><h2 class="sec-title"><span class="dot"></span>' +
-        SL.esc(s.name) + '<span class="sec-count">命中 ' + arr.length + ' 题</span></h2>' +
-        '<a class="sec-more" href="subject.html?slug=' + slug + '">进入科目 →</a></div>' +
-        '<div class="chap-list">' + arr.slice(0, 20).map(function (h) {
-          const q = h.q;
-          return '<div class="chap" data-href="quiz.html?slug=' + slug + '&ch=' +
-            encodeURIComponent(q.chapter || '') + '&kw=' + encodeURIComponent(kw) + '">' +
-            '<div class="chap-no">' + (q.chapter ? q.chapter.charAt(0) : '题') + '</div>' +
-            '<div class="chap-body"><p class="chap-name" style="white-space:normal">' +
-            hl(snippet(q.stem || '', kw, 110), kw) + '</p>' +
-            '<p class="chap-meta"><span>' + SL.esc(q.chapter || '未分类') + '</span>' +
-            '<span>' + (q.multiple ? '多选' : '单选') + '</span></p></div>' +
-            '<span class="chap-arrow">›</span></div>';
-        }).join('') + '</div>';
+      const rows = arr.slice(0, 20).map(function (h) {
+        const q = h.q;
+        return {
+          href: 'quiz.html?slug=' + slug + '&ch=' +
+                encodeURIComponent(q.chapter || '') + '&kw=' + encodeURIComponent(kw),
+          title: hl(snippet(q.stem || '', kw, 110), kw),
+          /* 章节名只放右侧「章节」栏，副标题行不再重复。
+             副标题行留空时整个 p34-src 不渲染，行高更紧凑。 */
+          src: '',
+          meta: q.multiple ? '多选' : '单选',
+          score: null,
+          scoreText: q.chapter ? q.chapter.slice(0, 5) : '—'
+        };
+      });
+      /* 题库没有相关度分，所以第四栏给章节短名（等宽，可扫读），
+         不摆一列全「—」的空栏。 */
+      return head(s.name, '命中 ' + arr.length + ' 题',
+          { href: 'subject.html?slug=' + slug, text: '进入科目' }) +
+        table(rows, { mode: 'q' });
     }).join('');
   }
 
   $('btn').addEventListener('click', function () { run($('q').value.trim()); });
-  $('q').addEventListener('keydown', function (e) { if (e.key === 'Enter') run(this.value.trim()); });
+  $('q').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') run(this.value.trim());
+  });
+  /* 行可点击 + 可键盘进入（tabindex 已给），回车等同点击 */
   $('res').addEventListener('click', function (e) {
     const row = e.target.closest('[data-href]');
     if (row) location.href = row.dataset.href;
+  });
+  $('res').addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const row = e.target.closest('[data-href]');
+    if (row) { e.preventDefault(); location.href = row.dataset.href; }
   });
 
   const q0 = SL.qs('q', '');
@@ -206,9 +317,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v40"></script>
-<script src="js/v30.js?v=v40"></script>
-<script src="js/v31.js?v=v40"></script>
-<script src="js/v31-snapshot.js?v=v40"></script>
+<script src="js/ai-window.js?v=v42"></script>
+<script src="js/v30.js?v=v42"></script>
+<script src="js/v31.js?v=v42"></script>
+<script src="js/v31-snapshot.js?v=v42"></script>
 </body>
 </html>
