@@ -1,0 +1,649 @@
+/* ==================================================================
+   医学学习站 · v32 「检验报告单」视觉系统
+   ==================================================================
+   为什么换掉 v31 的「暖纸 + 衬线」：
+     v31 用的是奶油纸底（#f7f6f3）+ 高对比衬线标题 + 墨青点缀。
+     这正是 AI 生成设计最典型的第一个特征 —— 安全、讨喜、但没有
+     出处，任何主题套上去都成立。一个给医学生用的题库站，应该长成
+     医学生真的天天在看的东西。
+
+   这一版的设计隐喻：**检验报告单 / 化验单**。
+     它不是硬套，是三个真实约束推出来的：
+       1. 信息形态本来就一样：题库站要回答的是「项目 / 量 / 进度 /
+          结果」，化验单要回答的是「项目 / 值 / 单位 / 参考范围」。
+          四栏读表对齐，比卡片墙更贴任务。
+       2. 数据必须能竖向比较：正确率 12% 和 87% 的差别，靠等宽数字
+          右对齐一栏就能看出来；靠彩色圆角卡片反而看不出来。
+       3. 分级色有现成语义：正常 / 注意 / 异常。这比「看着好看」的
+          渐变有依据，且不会滥用。
+
+   具体落了哪些做法（不是换配色，是换结构）：
+     · 顶部一条「报告头」：站点名 / 分区 / 日期，小字大写间距
+     · 科目行改成四栏读表：序号｜项目名｜章节｜量值条｜结果
+     · 双线分隔（化验单的经典分隔），替代上一版的单发丝线
+     · 数字全部等宽右对齐，分级色只用于「低于 60% 的正确率」
+     · 去掉衬线标题，改成无衬线 + 紧字距 + 大写小标签
+
+   同时修掉 v31 的两个问题：
+     · 深色太深（#14181a 接近纯黑）→ 提到 #1c2226 深板岩灰
+     · `html body .sec-head{display:none}` 是全局选择器，把题库页 /
+       书架页 / 搜索页的分组标题一起隐藏了 → 限定到首页
+   ================================================================== */
+
+/* ============ 〇、先修 v31 的全局隐藏 bug ============
+   v31 里写的是 `html body .sec-head, html body .metrics { display:none }`，
+   本意只是去掉首页旧模块，但 .sec-head 在 bank / books / search 三页
+   也用，结果那些页的分组标题和指标区整块消失。
+   这里用「仅在首页」的精确条件把它们恢复回来。 */
+body[data-page="home"] .sec-head,
+body[data-page="home"] .metrics { display: none; }
+
+/* ============ 一、报告单令牌 ============ */
+html {
+  /* 纸：从暖奶油改成冷白，像真正的化验单用纸，不是手账本 */
+  --r-paper:      #f4f6f7;
+  --r-paper-2:    #ffffff;
+  --r-paper-3:    #eceff1;
+
+  /* 墨：偏冷的炭黑，不是暖褐 */
+  --r-ink:        #16232a;
+  --r-ink-2:      #3d4e57;
+  --r-ink-3:      #66757d;
+  --r-ink-4:      #93a1a8;
+
+  /* 规则线：化验单的表格线，比纸略深 */
+  --r-rule:       #ccd5d9;
+  --r-rule-soft:  #e2e8eb;
+  --r-rule-double:#b8c4c9;
+
+  /* 主色仍是墨青（站点识别色），但只用于「可操作」与「强调值」 */
+  --r-accent:     #0d5a68;
+  --r-accent-2:   #12707f;
+  --r-accent-soft:#e3eef0;
+
+  /* 分级色：只有三档，对应化验单的 正常 / 注意 / 异常 */
+  --r-ok:         #1a7a4c;
+  --r-ok-soft:    #e6f4ec;
+  --r-warn:       #a86410;
+  --r-warn-soft:  #fbf0dd;
+  --r-bad:        #a8271f;
+  --r-bad-soft:   #fbeae8;
+
+  --r-mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Consolas, monospace;
+}
+
+/* 深色：不是纯黑。化验单的夜间版应该是「深板岩灰」，
+   面板比背景亮一档，靠亮度差分层而不是靠描边。 */
+html[data-theme="dark"] {
+  --r-paper:      #1c2226;
+  --r-paper-2:    #232a2f;
+  --r-paper-3:    #283034;
+  --r-ink:        #dee6e9;
+  --r-ink-2:      #a9b6bc;
+  --r-ink-3:      #85939a;
+  --r-ink-4:      #6a777d;
+  --r-rule:       #354046;
+  --r-rule-soft:  #2b343a;
+  --r-rule-double:#435056;
+  --r-accent:     #5fbccd;
+  --r-accent-2:   #7fd0de;
+  --r-accent-soft:#1f2f33;
+  --r-ok:         #5cba85;
+  --r-ok-soft:    #1c2f26;
+  --r-warn:       #d9a04a;
+  --r-warn-soft:  #31281a;
+  --r-bad:        #e08b83;
+  --r-bad-soft:   #332220;
+}
+
+/* ============ 二、底色与正文 ============ */
+html body {
+  background: var(--r-paper);
+  color: var(--r-ink);
+  font-size: 15px;
+  line-height: 1.66;
+  letter-spacing: -.005em;
+}
+html[data-theme="dark"] body { background: var(--r-paper); color: var(--r-ink); }
+
+/* 表单控件跟随主题（原来深色下输入框会是黑的） */
+html[data-theme="dark"] input,
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select { color-scheme: dark; }
+
+/* ============ 三、报告头（首页顶部元信息带） ============ */
+.p32-masthead {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: 0 0 10px;
+  margin: 0 0 20px;
+  border-bottom: 1px solid var(--r-rule);
+  font-size: 11px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--r-ink-4);
+  font-variant-numeric: tabular-nums;
+}
+.p32-masthead .id {
+  color: var(--r-accent);
+  font-weight: 700;
+  letter-spacing: .18em;
+}
+.p32-masthead .sep {
+  flex: 1;
+  height: 1px;
+  background: var(--r-rule-soft);
+  align-self: center;
+  min-width: 20px;
+}
+.p32-masthead .date { font-variant-numeric: tabular-nums; }
+@media (max-width: 640px) {
+  .p32-masthead { font-size: 10px; letter-spacing: .12em; gap: 9px; }
+}
+
+/* ============ 四、入口卡：改成「报告条目」的形 ============ */
+.p32-cmd {
+  display: grid;
+  grid-template-columns: 1.1fr .9fr;
+  gap: 0;
+  margin-bottom: 30px;
+  border: 1px solid var(--r-rule);
+  background: var(--r-paper-2);
+}
+@media (max-width: 860px) {
+  .p32-cmd { grid-template-columns: 1fr; }
+}
+
+.p32-item {
+  position: relative;
+  display: block;
+  padding: 22px 24px 20px;
+  background: transparent;
+  transition: background .14s;
+}
+/* 竖向分隔线：只在宽屏、且只有第二块有 */
+.p32-item + .p32-item { border-left: 1px solid var(--r-rule); }
+@media (max-width: 860px) {
+  .p32-item + .p32-item { border-left: 0; border-top: 1px solid var(--r-rule); }
+}
+.p32-item:hover { background: var(--r-paper); }
+.p32-item:focus-visible { outline: 2px solid var(--r-accent); outline-offset: -2px; }
+
+/* 项目标签：化验单上的「检验项目名」，小字大写间距 */
+.p32-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  letter-spacing: .17em;
+  text-transform: uppercase;
+  color: var(--r-ink-4);
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+.p32-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--r-rule-soft);
+}
+
+/* 主值：科目名 / 错题数，字号拉开 */
+.p32-value {
+  font-size: 27px;
+  line-height: 1.18;
+  font-weight: 600;
+  letter-spacing: -.7px;
+  color: var(--r-ink);
+  margin: 0 0 7px;
+}
+.p32-value .unit {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--r-ink-3);
+  letter-spacing: 0;
+  margin-left: 3px;
+}
+/* 错题数用等宽数字，跟正文拉开气质 */
+.p32-value.is-num {
+  font-family: var(--r-mono);
+  font-size: 30px;
+  letter-spacing: -1.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.p32-sub {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--r-ink-3);
+  margin: 0 0 16px;
+  max-width: 40ch;
+}
+.p32-note {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--r-ink-3);
+  margin: 0 0 16px;
+  max-width: 40ch;
+  padding-left: 10px;
+  border-left: 2px solid var(--r-rule);
+}
+
+/* 行动：化验单底部那行「见下」，不画按钮框 */
+.p32-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  color: var(--r-accent);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--r-accent);
+  transition: gap .16s cubic-bezier(.2,.8,.3,1), color .14s;
+}
+.p32-item:hover .p32-act { gap: 12px; color: var(--r-accent-2); }
+
+/* 量值条：像化验单上的「参考范围区间条」 */
+.p32-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  font-family: var(--r-mono);
+  font-size: 11px;
+  color: var(--r-ink-4);
+  font-variant-numeric: tabular-nums;
+}
+.p32-meter .track {
+  flex: 1;
+  height: 4px;
+  background: var(--r-paper-3);
+  position: relative;
+  overflow: hidden;
+}
+.p32-meter .track > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--r-accent);
+  transition: width .5s cubic-bezier(.2,.8,.3,1);
+}
+.p32-item.is-review .p32-meter .track > i { background: var(--r-warn); }
+
+/* ============ 五、科目读表：四栏对齐 ============ */
+.p32-section {
+  margin-top: 34px;
+}
+/* 分区头：化验单的「项目大类」行 */
+.p32-shead {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 0 0 8px;
+  border-bottom: 2px solid var(--r-rule-double);
+  margin-bottom: 0;
+}
+.p32-shead h2 {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  margin: 0;
+  color: var(--r-ink);
+}
+.p32-shead .meta {
+  font-family: var(--r-mono);
+  font-size: 11px;
+  color: var(--r-ink-4);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+}
+.p32-shead .sp { flex: 1; }
+.p32-shead a {
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--r-accent);
+  padding: 2px 0;
+  border-bottom: 1px solid transparent;
+}
+.p32-shead a:hover { border-color: var(--r-accent); }
+
+/* 读表：每行是一个「检验项」 */
+.p32-table { margin: 0; padding: 0; list-style: none; }
+
+/* 列标签行：让「章 / 量值 / 结果」三栏有名字。
+   这是让一张表从「一列文字」变成「可扫读的报表」的关键，
+   没有它用户不知道最右边那个百分比是什么。 */
+.p32-cols {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) 52px 96px 76px 12px;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 2px 5px;
+  border-bottom: 1px solid var(--r-rule-soft);
+  font-size: 9.5px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--r-ink-4);
+  font-weight: 600;
+}
+.p32-cols > span:nth-child(3),
+.p32-cols > span:nth-child(4),
+.p32-cols > span:nth-child(5) { text-align: right; }
+@media (max-width: 820px) {
+  .p32-cols { grid-template-columns: 22px minmax(0, 1fr) auto; gap: 9px; }
+  .p32-cols > span:nth-child(3),
+  .p32-cols > span:nth-child(4),
+  .p32-cols > span:nth-child(6) { display: none; }
+}
+
+.p32-line {
+  display: grid;
+  /* 序号 ｜ 项目 ｜ 章节 ｜ 进度 ｜ 结果 ｜ 箭头
+     「进度」栏要能同时容纳 72px 的条和「2/1811」这样的绝对数，
+     所以给它 96px；「结果」栏只放百分比或题量，74px 够。 */
+  grid-template-columns: 26px minmax(0, 1fr) 52px 96px 76px 12px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 2px;
+  border-bottom: 1px solid var(--r-rule-soft);
+  color: var(--r-ink);
+  transition: background .12s, padding-left .12s;
+}
+.p32-line:hover { background: var(--r-paper-2); padding-left: 7px; }
+.p32-line:focus-visible { outline: 2px solid var(--r-accent); outline-offset: -2px; }
+
+.p32-idx {
+  font-family: var(--r-mono);
+  font-size: 10.5px;
+  color: var(--r-ink-4);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.p32-name {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.1px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 有错题的科目：像化验单上的异常标记 ↑，不用彩色圆点 */
+.p32-flag {
+  font-family: var(--r-mono);
+  font-size: 11px;
+  color: var(--r-warn);
+  margin-left: 6px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.p32-chap {
+  font-family: var(--r-mono);
+  font-size: 11px;
+  color: var(--r-ink-4);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 量值条栏：没进度时整栏留空（不画刻度、不写 0%） */
+.p32-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.p32-bar .track {
+  width: 72px;
+  height: 3px;
+  background: var(--r-paper-3);
+  position: relative;
+  flex: none;
+  border-radius: 1px;
+  overflow: hidden;
+}
+/* 有进度时把 track 的底色藏掉，否则窄条上会看到「底 + 前段」两层，
+   在小数值下前段只有 2-3px，视觉上等于没画。 */
+.p32-bar.has .track { background: transparent; box-shadow: inset 0 0 0 1px var(--r-rule); }
+.p32-bar .track > i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--r-accent);
+  border-radius: 1px;
+  transition: width .5s cubic-bezier(.2,.8,.3,1);
+}
+/* 低进度时用绝对数：40/1264 比 3% 诚实，也不会和「结果」栏粘在一起 */
+.p32-count {
+  font-family: var(--r-mono);
+  font-size: 11px;
+  color: var(--r-ink-4);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  /* 数字下面压一条发丝线：长数字与短数字之间也有一点可比性，
+     但不占视觉重量（不画彩色条，避免 3% 只剩一个点）。
+     用 :empty 排除空内容，否则没作答的行会留一条空下划线。 */
+  padding-bottom: 1px;
+}
+.p32-count:not(:empty) { border-bottom: 1px solid var(--r-rule-soft); }
+/* 正确率：右对齐等宽，低于 60% 转「注意」色（化验单的分级语义） */
+.p32-res {
+  font-family: var(--r-mono);
+  font-size: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--r-ink-2);
+  white-space: nowrap;
+  letter-spacing: -.02em;
+}
+/* 注意级：加粗 + 染色，确保「0%」不会和「未做」混淆 */
+.p32-res.is-low {
+  color: var(--r-warn);
+  font-weight: 700;
+}
+.p32-res.is-empty { color: var(--r-ink-4); font-weight: 400; }
+
+.p32-to {
+  color: var(--r-ink-4);
+  opacity: 0;
+  transition: opacity .12s, transform .12s;
+  display: grid;
+  place-items: center;
+}
+.p32-line:hover .p32-to { opacity: 1; transform: translateX(2px); }
+
+@media (max-width: 820px) {
+  .p32-line {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 9px;
+    padding: 11px 0;
+  }
+  .p32-chap { display: none; }
+  .p32-bar { display: none; }
+  /* 窄屏：进度栏整条隐藏，只留「结果」一栏，与表头一致 */
+  .p32-count { grid-column: 2 / 3; grid-row: 2; text-align: left; margin-top: 3px; font-size: 10.5px; }
+  .p32-count:not(:empty)::before { content: '进度 '; color: var(--r-ink-4); font-family: var(--r-font); letter-spacing: 0; }
+  .p32-res { grid-column: 3 / 4; grid-row: 1; }
+  .p32-to { display: none; }
+}
+
+/* ============ 六、深浅两版的外壳统一 ============ */
+html body .sh-side {
+  background: var(--r-paper-3);
+  border-right-color: var(--r-rule);
+}
+html body .sh-context {
+  background: color-mix(in srgb, var(--r-paper) 93%, transparent);
+  border-bottom-color: var(--r-rule);
+}
+html body .sh-brand-text b { color: var(--r-ink); }
+html body .sh-brand-text span { color: var(--r-ink-4); }
+html body .sh-crumb { color: var(--r-ink-3); }
+html body .sh-crumb b { color: var(--r-ink); }
+html body .sh-link { color: var(--r-ink-2); }
+html body .sh-link:hover { background: var(--r-accent-soft); color: var(--r-accent); }
+html body .sh-link.active {
+  background: var(--r-accent-soft);
+  color: var(--r-accent);
+  box-shadow: inset 2px 0 0 var(--r-accent);
+}
+html body .sh-brand-mark { background: var(--r-accent); }
+html body .sh-note { color: var(--r-ink-4); }
+html body .sh-theme { color: var(--r-ink-3); }
+html body .sh-theme:hover { background: var(--r-accent-soft); color: var(--r-accent); }
+html body .nav-search {
+  background: var(--r-paper-2);
+  border-color: var(--r-rule);
+}
+html body .nav-search kbd {
+  background: var(--r-paper-3);
+  border-color: var(--r-rule);
+  color: var(--r-ink-4);
+}
+
+/* ============ 七、深色下把 v31 的过深值整体拉回来 ============
+   v31 把深色定成 #14181a（近纯黑），面板 #191e20，文字 #e6eaec。
+   实测在普通笔记本屏上偏黑、层次糊在一起。这里改用深板岩灰，
+   并让「面板比底亮一档」来分层。 */
+html[data-theme="dark"] {
+  --brand: #5fbccd;
+  --brand-2: #7fd0de;
+  --brand-3: #9fe0ec;
+  --brand-soft: #1f2f33;
+  --brand-soft-2: #232f33;
+  --ink: #dee6e9;
+  --ink-2: #a9b6bc;
+  --ink-3: #85939a;
+  --ink-4: #6a777d;
+  --line: #354046;
+  --line-2: #2b343a;
+  --bg: #1c2226;
+  --surface: #232a2f;
+  --surface-2: #283034;
+  --accent: #d9a04a;
+  --accent-soft: #31281a;
+  --ok: #5cba85;
+  --ok-soft: #1c2f26;
+  --bad: #e08b83;
+  --bad-soft: #332220;
+}
+
+html[data-theme="dark"] body .card,
+html[data-theme="dark"] body .toolbar,
+html[data-theme="dark"] body .q,
+html[data-theme="dark"] body .chap,
+html[data-theme="dark"] body .metric,
+html[data-theme="dark"] body .subj,
+html[data-theme="dark"] body .set-panel,
+html[data-theme="dark"] body .opt {
+  background: var(--r-paper-2);
+  border-color: var(--r-rule);
+}
+/* 顶栏与底栏：v31 的 rgba 值也一并提亮 */
+html[data-theme="dark"] body .quiz-head { background: rgba(28, 34, 38, .95); }
+html[data-theme="dark"] body .dock { background: rgba(28, 34, 38, .97); }
+html[data-theme="dark"] body .q-exp-h { background: var(--r-paper-3); }
+html[data-theme="dark"] body .sh-side { background: #191f23; }
+html[data-theme="dark"] body .sh-context { background: rgba(28, 34, 38, .93); }
+html[data-theme="dark"] body .fig-stage { background: #262e33; }
+html[data-theme="dark"] body .hero {
+  background: linear-gradient(122deg, #123037 0%, #17404a 55%, #1a4d59 100%);
+}
+
+/* ============ 八、按钮重做成「单据操作」的形 ============ */
+html body .btn {
+  height: 33px;
+  border-radius: 2px;
+  border-color: var(--r-rule);
+  background: var(--r-paper-2);
+  color: var(--r-ink-2);
+  font-size: 12.5px;
+  letter-spacing: .02em;
+  transition: background .13s, border-color .13s, color .13s;
+}
+html body .btn:hover { border-color: var(--r-accent); color: var(--r-accent); background: var(--r-paper); }
+html body .btn.primary {
+  background: var(--r-accent);
+  border-color: var(--r-accent);
+  color: #fff;
+  font-weight: 600;
+}
+html body .btn.primary:hover { background: var(--r-accent-2); border-color: var(--r-accent-2); color: #fff; }
+html[data-theme="dark"] body .btn.primary { color: #10262b; }
+
+html body .dock-btn { border-radius: 2px; }
+html body .hero-cta { border-radius: 2px; }
+html body .q-icon-btn { border-radius: 2px; }
+html body .opt { border-radius: 3px; }
+html body .q { border-radius: 3px; }
+html body .card { border-radius: 3px; }
+html body .chip { border-radius: 2px; }
+html body .seg { border-radius: 3px; }
+html body .seg button { border-radius: 1px; }
+
+/* ============ 九、骨架屏 ============ */
+html body .skel {
+  background: linear-gradient(100deg, var(--r-paper-3) 0%, var(--r-paper-2) 42%, var(--r-paper-3) 78%);
+  background-size: 220% 100%;
+  animation: v32-shimmer 1.4s ease-in-out infinite;
+  border-radius: 2px;
+}
+@keyframes v32-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -40% 0; }
+}
+
+/* ============ 十、细节：滚动条、选中、焦点 ============ */
+html body ::selection { background: var(--r-accent-soft); color: var(--r-ink); }
+html body * { scrollbar-color: var(--r-rule-double) transparent; scrollbar-width: thin; }
+html body a:focus-visible,
+html body button:focus-visible,
+html body [role="button"]:focus-visible,
+html body summary:focus-visible,
+html body input:focus-visible,
+html body select:focus-visible {
+  outline: 2px solid var(--r-accent);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+/* ============ 十一、命令面板跟随新令牌 ============ */
+html body .v30-cmdk-box {
+  background: var(--r-paper-2);
+  border-color: var(--r-rule);
+  border-radius: 3px;
+}
+html body .v30-cmdk-in {
+  background: var(--r-paper-2);
+  border-bottom-color: var(--r-rule-soft);
+  color: var(--r-ink);
+}
+html body .v30-cmdk-item { border-radius: 2px; color: var(--r-ink-2); }
+html body .v30-cmdk-item.on,
+html body .v30-cmdk-item:hover { background: var(--r-accent-soft); color: var(--r-accent); }
+html body .v30-cmdk-item .k {
+  font-family: var(--r-mono);
+  border-color: var(--r-rule);
+  color: var(--r-ink-4);
+}
+html body .v30-cmdk-foot { border-top-color: var(--r-rule-soft); color: var(--r-ink-4); }
+html body .v30-top {
+  border-color: var(--r-rule);
+  background: var(--r-paper-2);
+  color: var(--r-ink-3);
+  border-radius: 2px;
+}
+html body .v30-progress { background: var(--r-accent); }
+
+/* ============ 十二、动效降级 ============ */
+@media (prefers-reduced-motion: reduce) {
+  .p32-item, .p32-line, .p32-act, .p32-meter .track > i { transition: none; }
+  .p32-line:hover { padding-left: 2px; }
+  .p32-item:hover .p32-act { gap: 8px; }
+}

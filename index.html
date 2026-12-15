@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v39">
-<link rel="stylesheet" href="css/v28.css?v=v39">
-<link rel="stylesheet" href="css/v29-patho.css?v=v39">
-<link rel="stylesheet" href="css/v30.css?v=v39">
-<link rel="stylesheet" href="css/v31.css?v=v39">
+<link rel="stylesheet" href="css/app.css?v=v40">
+<link rel="stylesheet" href="css/v28.css?v=v40">
+<link rel="stylesheet" href="css/v29-patho.css?v=v40">
+<link rel="stylesheet" href="css/v30.css?v=v40">
+<link rel="stylesheet" href="css/v31.css?v=v40">
+<link rel="stylesheet" href="css/v32.css?v=v40">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v39"></script>
+<script src="js/shell.js?v=v40"></script>
 </head>
-<body>
+<body data-page="home">
 <header id="nav"></header>
 
 <main class="wrap page">
@@ -24,28 +25,32 @@
     <div class="skel" style="height:220px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v39"></script>
-<script src="js/vendor/qrcode.js?v=v39"></script>
-<script src="js/core.js?v=v39"></script>
-<script src="js/kbsearch.js?v=v39"></script>
-<script src="js/store3.js?v=v39"></script>
-<script src="js/cloud-ai.js?v=v39"></script>
-<script src="js/qr-card.js?v=v39"></script>
+<script src="js/vendor/panzoom.js?v=v40"></script>
+<script src="js/vendor/qrcode.js?v=v40"></script>
+<script src="js/core.js?v=v40"></script>
+<script src="js/kbsearch.js?v=v40"></script>
+<script src="js/store3.js?v=v40"></script>
+<script src="js/cloud-ai.js?v=v40"></script>
+<script src="js/qr-card.js?v=v40"></script>
 <script>
 /* ==================================================================
-   首页 = 指挥台
+   首页 = 检验报告单
    ==================================================================
-   结构（自上而下）：
-     ① 两块入口：继续上次 / 错题
-     ② 科目长表：一行一科，横线分隔，无卡片
+   这一页的形状不是「设计」，是任务推出来的：
 
-   三条硬规则：
-     · 0% 不显示。没碰过的科目：不画进度条、不写「N 题待刷」。
-       这是工具，不是打卡 App。
-     · 没有任何「今日已刷 X 题」类判词。你不知道今天做了多少也
-       完全不影响用它。
-     · 科目表按「有进度 → 待复习量」排序，把 18 行压到实际在用的
-       6 行左右；没碰过的沉底，但不隐藏（第一次来的人需要看得见）。
+     医学生打开这个站，真实要回答的只有两个问题：
+       ① 我上次停在哪，接着做
+       ② 我错过的题在哪，回去做
+     第三个问题「还有哪些科目」一个学期只问一次，所以它降级成
+     一张读表放在下面，而不是占满第一屏。
+
+   为什么是「读表」而不是卡片：
+     卡片能容纳的东西太少 —— 一个图标、一个名字、一条进度。真正
+     要比较的信息（哪科题多、哪科错题多、哪科正确率低）在卡片里
+     永远是散落的，眼睛无法竖向扫描。表格天然支持比较。
+
+   0% 一律不渲染：没碰过的科目那一行只写「8 章 · 1154 题」，
+   不画进度条、不写「待刷」。这是工具，不是打卡。
    ================================================================== */
 (function () {
   'use strict';
@@ -56,87 +61,109 @@
   function esc(s) { return SL.esc(s); }
   function pct(done, total) { return total ? Math.round(done * 100 / total) : 0; }
 
-  /* ---------- ① 两块入口 ---------- */
-  function cmdCards(idx, last, g) {
+  function arrow(sz) {
+    const s = sz || 11;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" ' +
+      'aria-hidden="true" style="flex:none"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+  }
+
+  /* ---------- 报告头 ---------- */
+  function masthead() {
+    const d = new Date();
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    const date = d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+    return '<div class="p32-masthead">' +
+      '<span class="id">MED·STUDY</span>' +
+      '<span>学习记录单</span>' +
+      '<span class="sep"></span>' +
+      '<span class="date">' + date + '</span>' +
+      '</div>';
+  }
+
+  /* ---------- 两条入口：继续 / 错题 ---------- */
+  function entryCards(idx, last) {
     const S3 = window.SL.store3;
     let stat = null;
     try { stat = S3 ? S3.stat() : null; } catch (e) {}
 
-    /* --- 继续上次 --- */
+    /* ① 继续上次 */
     let cont;
     if (last && last.slug) {
       const s = idx.subjects.find(function (x) { return x.slug === last.slug; });
       const st = s ? SL.store.stats(s.slug, s.count) : { done: 0 };
       const p = s ? pct(st.done, s.count) : 0;
-      cont = '<a class="p31-card" href="' + esc(last.href) + '">' +
-        '<div class="p31-k">继续上次</div>' +
-        '<h2 class="p31-t">' + esc(s ? s.name : (last.title || '上次的位置')) + '</h2>' +
-        '<p class="p31-d">' + (last.chapter
-          ? '停在「' + esc(last.chapter) + '」'
-          : '从上次停下的地方接着看') + '</p>' +
-        '<span class="p31-go">接着刷' + arrow() + '</span>' +
-        (st.done ? '<div class="p31-bar"><span class="track"><i style="width:' + p + '%"></i></span>' +
-          '<span>' + st.done + ' / ' + s.count + '</span></div>' : '') +
+      cont = '<a class="p32-item" href="' + esc(last.href) + '">' +
+        '<div class="p32-label">上次位置</div>' +
+        '<p class="p32-value">' + esc(s ? s.name : (last.title || '未记录')) + '</p>' +
+        '<p class="p32-sub">' + (last.chapter
+          ? '「' + esc(last.chapter) + '」'
+          : '从上次停下的地方接着做') + '</p>' +
+        '<span class="p32-act">继续' + arrow() + '</span>' +
+        (st.done ? '<div class="p32-meter"><span class="track"><i style="width:' + p + '%"></i></span>' +
+          '<span>' + st.done + '/' + s.count + '</span></div>' : '') +
         '</a>';
     } else {
       const first = idx.subjects[0];
-      cont = '<a class="p31-card" href="subject.html?slug=' + encodeURIComponent(first.slug) + '">' +
-        '<div class="p31-k">还没有记录</div>' +
-        '<h2 class="p31-t">从' + esc(first.name) + '开始</h2>' +
-        '<p class="p31-empty">题库按科目与章节整理，真题排在每一科最前。' +
-        '随便挑一科进去，做到哪算哪，下次回来会接着这里。</p>' +
-        '<span class="p31-go">打开' + esc(first.name) + arrow() + '</span>' +
+      cont = '<a class="p32-item" href="subject.html?slug=' + encodeURIComponent(first.slug) + '">' +
+        '<div class="p32-label">开始</div>' +
+        '<p class="p32-value">' + esc(first.name) + '</p>' +
+        '<p class="p32-note">还没有作答记录。题库按科目与章节整理，' +
+        '真题排在每一科最前。挑一科进去，做到哪算哪，下次回来会接着这里。</p>' +
+        '<span class="p32-act">打开' + arrow() + '</span>' +
         '</a>';
     }
 
-    /* --- 错题 --- */
+    /* ② 错题 */
     const wrongN = stat ? stat.wrong : 0;
     const dueN = stat ? stat.due : 0;
-    let revD, revT;
+    let rev;
     if (wrongN) {
-      revT = '错题 ' + wrongN + ' 道';
-      revD = dueN ? ('其中 ' + dueN + ' 道已到复习期') : '按错误次数从多到少排';
+      rev = '<a class="p32-item is-review" href="wrong.html">' +
+        '<div class="p32-label">待回炉</div>' +
+        '<p class="p32-value is-num">' + wrongN + '<span class="unit">道</span></p>' +
+        '<p class="p32-sub">' + (dueN
+          ? dueN + ' 道已到复习期，其余按错误次数排'
+          : '按错误次数从多到少排') + '</p>' +
+        '<span class="p32-act">去重做' + arrow() + '</span>' +
+        '</a>';
     } else {
-      revT = '错题';
-      revD = '做错过的题会自动收进来，标为熟悉后移出';
+      rev = '<a class="p32-item is-review" href="wrong.html">' +
+        '<div class="p32-label">待回炉</div>' +
+        '<p class="p32-value is-num">0<span class="unit">道</span></p>' +
+        '<p class="p32-note">做错的题会自动收进来；标为熟悉后移出，不会再出现在这里。</p>' +
+        '<span class="p32-act">看看错题本' + arrow() + '</span>' +
+        '</a>';
     }
-    const rev = '<a class="p31-card is-review" href="' + (wrongN ? 'wrong.html' : 'wrong.html') + '">' +
-      '<div class="p31-k">回炉</div>' +
-      '<h2 class="p31-t">' + esc(revT) + '</h2>' +
-      '<p class="' + (wrongN ? 'p31-d' : 'p31-empty') + '">' + esc(revD) + '</p>' +
-      '<span class="p31-go">' + (wrongN ? '重做错题' : '看看错题本') + arrow() + '</span>' +
-      (wrongN ? '<div class="p31-bar is-review"><span class="track"><i style="width:' +
-        Math.min(100, Math.round(wrongN * 100 / Math.max(1, wrongN + (stat.right || 0)))) + '%"></i></span>' +
-        '<span>' + wrongN + ' 道</span></div>' : '') +
-      '</a>';
 
-    return '<div class="p31-cmd">' + cont + rev + '</div>';
-  }
-  function arrow() {
-    return '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
-      'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ' +
-      'style="flex:none"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+    return '<div class="p32-cmd">' + cont + rev + '</div>';
   }
 
-  /* ---------- ② 科目长表 ---------- */
-  function subjectRows(idx) {
+  /* ---------- 科目读表 ---------- */
+  function tableRows(list, offset) {
     const S3 = window.SL.store3;
     let byBank = {};
     try { if (S3) byBank = S3.stat().byBank || {}; } catch (e) {}
 
-    const rows = idx.subjects.map(function (s) {
-      const st = SL.store.stats(s.slug, s.count);
+    /* 一律用 store3 的 byBank 作为口径。
+       之前这里混了两套：done/right 走 SL.store.stats()（读旧的 sl:ans），
+       错题数走 store3（读 sl:v3:rec）。两套数据不同步时会出现
+       「这一行明明有错题，却显示 0 题作答」的自相矛盾。
+       store3.js 的注释写得很清楚：统计只有一个出口。 */
+    const rows = list.map(function (s, i) {
       const b = byBank[s.slug] || {};
-      const p = pct(st.done, s.count);
+      const done = b.answered || 0;
+      const right = b.right || 0;
       return {
-        s: s, done: st.done, right: st.right, pct: p,
+        s: s, done: done, right: right,
+        pct: pct(done, s.count),
         wrong: b.wrong || 0, due: b.due || 0,
-        touched: st.done > 0
+        touched: done > 0,
+        _i: i
       };
     });
 
-    // 排序：有进度优先 → 待复习多优先 → 题库原序
-    rows.forEach(function (r, i) { r._i = i; });
+    // 有进度的浮上来；组内按「到期 + 错题」降序；其余保持原序
     rows.sort(function (a, b) {
       if (a.touched !== b.touched) return a.touched ? -1 : 1;
       const ad = (a.due || 0) + (a.wrong || 0);
@@ -145,46 +172,73 @@
       return a._i - b._i;
     });
 
-    const out = rows.map(function (r, i) {
-      // 0% 的科目：三列里只留「章 · 题」，另两列空着
-      // 二列信息：有进度给正确率，没进度给「章 · 题」的中性总量。
-      // 注意这里放的是题量总数，不是「还剩多少」——后者是判词。
-      const meta = r.touched
-        ? ('正确率 ' + Math.round(r.right * 100 / Math.max(1, r.done)) + '%')
-        : (r.s.chapters.length + ' 章 · ' + SL.fmt(r.s.count) + ' 题');
-      const prog = r.touched
-        ? '<span class="p31-prog"><span class="track"><i style="width:' + r.pct + '%"></i></span>' +
-          '<span>' + r.pct + '%</span></span>'
-        : '<span class="p31-prog"></span>';
-      return '<a class="p31-row" href="subject.html?slug=' + encodeURIComponent(r.s.slug) + '">' +
-        '<span class="p31-no">' + (i + 1) + '</span>' +
-        '<span class="p31-name">' + esc(r.s.name) +
-          (r.wrong ? '<span class="p31-flag" title="有错题"></span>' : '') + '</span>' +
-        '<span class="p31-meta">' + esc(meta) + '</span>' +
-        prog +
-        '<span class="p31-arrow">' + arrow() + '</span>' +
+    return rows.map(function (r, i) {
+      /* 最后两栏是「进度」与「正确率」，语义必须分开，不能混用：
+           · 进度栏：只有做过才画条（0% 时不画，这是刻意的）
+           · 正确率栏：做过给百分比；没做过给题量，但要用「题」作后缀
+             并染成次要色，读者一眼能看出这不是一个比率。
+         之前把题量直接塞进正确率栏，表头写着「正确率」却显示「416 题」，
+         列义自相矛盾 —— 现在靠后缀 + 变色把两者区分开。 */
+      /* 结果栏：做过给正确率，没做过给题量（带「题」后缀 + 次要色）。
+         正确率低于 60% 染注意色 —— 这条分级规则来自化验单：
+         异常值必须能被一眼标出来，否则「0%」和「未做」会长得一样。 */
+      let res;
+      if (r.touched) {
+        const acc = Math.round(r.right * 100 / Math.max(1, r.done));
+        res = '<span class="p32-res' + (acc < 60 ? ' is-low' : '') + '">' + acc + '%</span>';
+      } else {
+        res = '<span class="p32-res is-empty">' + SL.fmt(r.s.count) + ' 题</span>';
+      }
+      /* 进度栏：只放「已做/总数」，绝对数。
+         不画条的原因：单科动辄上千题，40 题只有 3%，条画出来是 3px，
+         和「没做」几乎无法区分。绝对数 40/1264 一眼就知道做了多少，
+         而且不需要读者去比对条长。
+         百分比不放在这里 —— 它属于「结果」栏。两栏各司其职，
+         就不会出现「2/1811100%」这种两栏内容粘在一起的情况。 */
+      const mid = '<span class="p32-count">' +
+        (r.touched ? (r.done + '/' + r.s.count) : '') + '</span>';
+
+      return '<a class="p32-line" href="subject.html?slug=' + encodeURIComponent(r.s.slug) + '">' +
+        '<span class="p32-idx">' + String(i + 1).padStart(2, '0') + '</span>' +
+        '<span class="p32-name">' + esc(r.s.name) +
+          (r.wrong ? '<span class="p32-flag" title="有 ' + r.wrong + ' 道错题">↑</span>' : '') +
+        '</span>' +
+        '<span class="p32-chap">' + r.s.chapters.length + ' 章</span>' +
+        mid +
+        res +
+        '<span class="p32-to">' + arrow(10) + '</span>' +
         '</a>';
     }).join('');
-
-    return '<ul class="p31-list">' + out + '</ul>';
   }
 
-  function groupSections(idx) {
-    // 按组分段：每段一个纸感标题 + 一张长表
+  function sections(idx) {
     const groups = {};
     const order = [];
     idx.subjects.forEach(function (s) {
       if (!groups[s.group]) { groups[s.group] = []; order.push(s.group); }
       groups[s.group].push(s);
     });
+
     let html = '';
     order.forEach(function (gname) {
       const list = groups[gname];
-      const sub = { subjects: list };
-      html += '<div class="p31-head"><h2>' + esc(gname) + '</h2>' +
-        '<span class="cnt">' + list.length + ' 科 · ' + SL.fmt(list.reduce(function (a, x) { return a + x.count; }, 0)) + ' 题</span>' +
-        '<span class="sp"></span><a href="bank.html">全部科目</a></div>' +
-        subjectRows(sub);
+      const n = list.reduce(function (a, x) { return a + x.count; }, 0);
+      html += '<div class="p32-section">' +
+        '<div class="p32-shead">' +
+          '<h2>' + esc(gname) + '</h2>' +
+          '<span class="meta">' + list.length + ' 项 / ' + SL.fmt(n) + ' 题</span>' +
+          '<span class="sp"></span>' +
+          '<a href="bank.html">全部</a>' +
+        '</div>' +
+        /* 列标签。末栏叫「结果」而不是「正确率」：这一栏在有作答时
+           是比率、没作答时是题量，叫「结果」才两者都自洽（化验单里
+           同一栏也既可能是一个值、也可能是「未检出」）。 */
+        '<div class="p32-cols">' +
+          '<span>#</span><span>科目</span><span>章节</span>' +
+          '<span>进度</span><span>结果</span><span></span>' +
+        '</div>' +
+        '<ul class="p32-table">' + tableRows(list) + '</ul>' +
+        '</div>';
     });
     return html;
   }
@@ -193,14 +247,13 @@
     try {
       const idx = await SL.index();
       const last = SL.store.last();
-      const g = SL.store.global();
       const S3 = window.SL.store3;
-      // 迁移（幂等），让 store3 的统计可用
       if (S3) { try { S3.autoBackupOnce(); S3.migrateFromLegacy(null); } catch (e) {} }
 
       boot.remove();
+      // 底部留出安全间距，避免最后一行贴着视口底
       main.insertAdjacentHTML('beforeend',
-        cmdCards(idx, last, g) + groupSections(idx));
+        masthead() + entryCards(idx, last) + sections(idx) + '<div style="height:40px"></div>');
     } catch (e) {
       boot.innerHTML = SL.fail(e);
     }
@@ -213,13 +266,13 @@
 // 注册 Service Worker：手机「添加到主屏幕」后可离线用
 if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   window.addEventListener('load', function () {
-    navigator.serviceWorker.register('sw.js').catch(function () { /* 忽略 */ });
+    navigator.serviceWorker.register('sw.js').catch(function (/* 忽略 */) {});
   });
 }
 </script>
-<script src="js/ai-window.js?v=v39"></script>
-<script src="js/v30.js?v=v39"></script>
-<script src="js/v31.js?v=v39"></script>
-<script src="js/v31-snapshot.js?v=v39"></script>
+<script src="js/ai-window.js?v=v40"></script>
+<script src="js/v30.js?v=v40"></script>
+<script src="js/v31.js?v=v40"></script>
+<script src="js/v31-snapshot.js?v=v40"></script>
 </body>
 </html>
