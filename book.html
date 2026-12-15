@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>阅读 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v26">
+<link rel="stylesheet" href="css/app.css?v=v27">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v26"></script>
+<script src="js/shell.js?v=v27"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -54,11 +54,11 @@
   </div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v26"></script>
-<script src="js/core.js?v=v26"></script>
-<script src="js/kbsearch.js?v=v26"></script>
-<script src="js/store3.js?v=v26"></script>
-<script src="js/cloud-ai.js?v=v26"></script>
+<script src="js/vendor/panzoom.js?v=v27"></script>
+<script src="js/core.js?v=v27"></script>
+<script src="js/kbsearch.js?v=v27"></script>
+<script src="js/store3.js?v=v27"></script>
+<script src="js/cloud-ai.js?v=v27"></script>
 <script>
 (function () {
   'use strict';
@@ -215,7 +215,19 @@
       });
 
       renderPage(start);
-      if (KW) { search(KW); if (HITS.length) renderPage(HITS[0].i, false); }
+      if (KW) {
+        search(KW);
+        // 带关键词进来时，落在「这一页里第一个真正的命中处」比落在
+        // 搜索结果给的那一页更靠得住（索引按页聚合，一页里可能有转述）。
+        // 但如果 URL 指定了 page，且那一页本身就有命中，就尊重 URL。
+        if (HITS.length) {
+          var want = -1;
+          if (PAGE) {
+            want = HITS.findIndex(function (h) { return h.page >= PAGE; });
+          }
+          renderPage(want >= 0 ? HITS[want].i : HITS[0].i, false);
+        }
+      }
     } catch (e) {
       // 教材正文数据缺失（仓库里只有书架清单、没有 books/<slug>.json）时
       // 给一句人话，别甩一屏 JS 报错
@@ -238,6 +250,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v26"></script>
+<script src="js/ai-window.js?v=v27"></script>
 </body>
 </html>
