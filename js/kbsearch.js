@@ -22,7 +22,7 @@
   var BASE = 'assets/data/search/';
   // 索引格式一变，浏览器缓存里的旧分片就会解出乱码（曾把命中数算成 20/7）。
   // 所有索引请求都带版本号；重建索引后必须同步改这里。
-  var VER = '20261215c';
+  var VER = '20261215e';
 
   var state = {
     meta: null,
@@ -129,24 +129,27 @@
   var BOOK_DIR = 'assets/data/books/';
   var bookCache = {};     // { slug: Promise<{page: paras[]}> }
 
-  /** 取某本书里某一页的正文摘要（只在命中后才拉，省掉 meta 里的 54 万字符） */
+  /** 取某本书里某一页的正文摘要。
+ *
+ *  ⚠️ 只在「书已经加载过」时才用。不要为了摘要去下载整本书 ——
+ *  一本书 0.6~3MB，线上慢网络下拉 3 本要 49 秒，搜索页会卡死。
+ *  所以默认 search() 不填 lead，需要上下文的地方（比如 book.html
+ *  内部搜索）自己从已加载的 B.content 里取。
+ */
   function pageLead(slug, page) {
-    if (!bookCache[slug]) {
-      bookCache[slug] = loadJSON(BOOK_DIR + slug + '.json').then(function (d) {
-        var m = {};
-        (d.content || []).forEach(function (p) {
-          m[p.page] = (p.paras || []).join('');
-        });
-        return m;
-      }).catch(function () {
-        delete bookCache[slug];
-        return {};
-      });
-    }
+    if (!bookCache[slug]) return Promise.resolve('');
     return bookCache[slug].then(function (m) {
-      var t = m[page] || '';
-      return t.slice(0, 60);
+      return (m[page] || '').slice(0, 60);
     });
+  }
+
+  /** 页面可以主动把已加载的书注册进来，让摘要零成本 */
+  function registerBook(slug, content) {
+    var m = {};
+    (content || []).forEach(function (p) {
+      m[p.page] = (p.paras || []).join('');
+    });
+    bookCache[slug] = Promise.resolve(m);
   }
 
   function loadJSON(url) {
@@ -163,7 +166,7 @@
     state.loading = loadJSON(BASE + 'meta.json').then(function (m) {
       state.meta = m;
       // 页表：slug / 书名 / 页码 / 摘要 / 页字节数（BM25 长度归一化用）
-      /* 页表是 [slug, 页码, 页字节数]；书名走 m.names 字典（31 条，0.9KB） */
+      /* 页表是 [slug, 页码, 页字节数, 页首短语]；书名走 m.names 字典 */
       state.names = m.names || {};
       state.pages = m.pages.map(function (p) {
         return { slug: p[0], name: state.names[p[0]] || p[0],
@@ -293,17 +296,7 @@
           final.push(out[i]);
         }
 
-        // 摘要按需补：只对这 k 条结果去书里取那一页，最多拉 3 本书
-        if (!opt.noLead && final.length) {
-          var want = {};
-          final.forEach(function (x) { want[x.slug] = 1; });
-          return Promise.all(final.map(function (x) {
-            return pageLead(x.slug, x.page).then(function (t) {
-              x.lead = t;
-              return x;
-            });
-          }));
-        }
+        // 摘要：页首短语已经在索引里，不用再拉任何东西。
         return final;
       });
       }
@@ -324,6 +317,7 @@
     search: search,
     searchIn: searchIn,
     grams: gramsOf,
+    registerBook: registerBook,
     ready: function () { return !!state.pages; },
     stats: function () {
       return state.meta

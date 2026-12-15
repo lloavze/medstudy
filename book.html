@@ -5,11 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>阅读 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v24">
+<link rel="stylesheet" href="css/app.css?v=v26">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v24"></script>
+<script src="js/shell.js?v=v26"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -54,11 +54,11 @@
   </div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v24"></script>
-<script src="js/core.js?v=v24"></script>
-<script src="js/kbsearch.js?v=v24"></script>
-<script src="js/store3.js?v=v24"></script>
-<script src="js/cloud-ai.js?v=v24"></script>
+<script src="js/vendor/panzoom.js?v=v26"></script>
+<script src="js/core.js?v=v26"></script>
+<script src="js/kbsearch.js?v=v26"></script>
+<script src="js/store3.js?v=v26"></script>
+<script src="js/cloud-ai.js?v=v26"></script>
 <script>
 (function () {
   'use strict';
@@ -79,8 +79,9 @@
     h += pg.paras.map(function (p) {
       let t = esc(p);
       if (kw) {
+        // 关键词高亮：用 <mark class="kw"> 并记下第一个命中位置，滚过去
         const re = new RegExp('(' + kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
-        t = t.replace(re, '<mark>$1</mark>');
+        t = t.replace(re, '<mark class="kw">$1</mark>');
       }
       return '<p>' + t + '</p>';
     }).join('');
@@ -91,12 +92,22 @@
     $('btnPrev').disabled = cur === 0;
     $('btnNext').disabled = cur >= B.content.length - 1;
 
+    // 从搜索结果跳进来：把第一个命中滚到视野中间，别让人自己找
+    const first = $('body').querySelector('mark.kw');
+    if (first && kw) {
+      setTimeout(function () {
+        first.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 120);
+    }
+
     // 记录阅读进度
     const rd = SL.store.get(SL.store.K.read, {});
     rd[CURSLUG] = pg.page;
     SL.store.set(SL.store.K.read, rd);
 
-    if (scroll !== false) window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (scroll !== false && !(first && kw)) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }
 
   function search(kw) {
@@ -227,6 +238,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v24"></script>
+<script src="js/ai-window.js?v=v26"></script>
 </body>
 </html>
