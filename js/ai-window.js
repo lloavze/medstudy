@@ -385,25 +385,27 @@
     const ctrl = new AbortController();
     state.ctrl = ctrl;
 
-    // 先把教材检索到的原文当作依据塞给模型，让它有据可依
+    // 先把教材检索到的原文当作依据塞给模型，让它有据可依。
+    // 注意：索引里不再存摘要（省 1.6MB），所以这里给模型的是
+    // 「书名 + 页码 + 命中词」，模型可以据此引用位置；具体原文让用户点进去看。
     const cite = [];
     if (window.SLKb) {
       try {
         const hits = await SLKb.search(question, { k: 4 });
         hits.forEach(function (h) {
-          cite.push('《' + h.name + '》第 ' + h.page + ' 页：' + (h.lead || ''));
+          cite.push('《' + h.name + '》第 ' + h.page + ' 页（命中 ' + h.hits +
+                    ' 处：' + (h.grams || []).slice(0, 5).join('、') + '）');
         });
       } catch (e) { /* 索引没准备好就算了 */ }
     }
-    const ctx = [ctxText(), cite.length ? '教材原文：\n' + cite.join('\n') : '']
-      .filter(Boolean).join('\n\n');
+    const ctx = ctxText();
 
     try {
       await CloudAI.ask(question, ctx, function (_d, full) {
         acc = full;
         box.innerHTML = md(full) + '<span class="cur"></span>';
         el.body.scrollTop = el.body.scrollHeight;
-      }, ctrl.signal);
+      }, ctrl.signal, cite);
       let html = acc ? md(acc) : '<span class="muted">（模型没有返回内容）</span>';
       if (cite.length) {
         html += '<div class="aw-cite">依据：' + cite.map(function (s) {

@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>科目 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v27">
+<link rel="stylesheet" href="css/app.css?v=v28">
+<link rel="stylesheet" href="css/v28.css?v=v28">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v27"></script>
+<script src="js/shell.js?v=v28"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -46,11 +47,11 @@
     <div class="skel" style="height:60px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v27"></script>
-<script src="js/core.js?v=v27"></script>
-<script src="js/kbsearch.js?v=v27"></script>
-<script src="js/store3.js?v=v27"></script>
-<script src="js/cloud-ai.js?v=v27"></script>
+<script src="js/vendor/panzoom.js?v=v28"></script>
+<script src="js/core.js?v=v28"></script>
+<script src="js/kbsearch.js?v=v28"></script>
+<script src="js/store3.js?v=v28"></script>
+<script src="js/cloud-ai.js?v=v28"></script>
 <script>
 (function () {
   'use strict';
@@ -60,13 +61,31 @@
   let DATA = null, META = null, CUR = slug;   // CUR = 实际生效的科目 slug（可能由兜底改写）
 
   function chapterRow(c, i) {
+    // 该章已刷进度（用当前科目的作答记录算，没有就是 0）
+    const ans = SL.store.ansOf(CUR);
+    let done = 0;
+    // ans 是按题 id 存的，需要知道本章有哪些题；没有全量题目时退化为 0
+    if (DATA && DATA.questions) {
+      DATA.questions.forEach(function (q) {
+        if ((q.chapter || '未分类') === c.name) {
+          const a = ans[q.id];
+          if (a && a.picked && a.picked.length) done++;
+        }
+      });
+    }
+    const pct = c.n ? Math.round(done * 100 / c.n) : 0;
+
     return '<div class="chap" data-ch="' + SL.esc(c.name) + '">' +
-      '<div class="chap-no">' +
-      String(i + 1).padStart(2, '0') + '</div>' +
-      '<div class="chap-body"><p class="chap-name">' + SL.esc(c.name) + '</p>' +
-      '<p class="chap-meta"><span>' + c.n + ' 题</span></p></div>' +
-      '<div class="chap-right"><div class="chap-cnt">' + c.n + ' <em>题</em></div></div>' +
-      '<span class="chap-arrow">›</span></div>';
+      '<div class="chap-no">' + String(i + 1).padStart(2, '0') + '</div>' +
+      '<div class="chap-body">' +
+        '<p class="chap-name">' + SL.esc(c.name) + '</p>' +
+        '<p class="chap-meta"><span>' + c.n + ' 题</span>' +
+          (done ? '<span>已刷 ' + done + '</span>' : '') +
+          (pct ? '<span>' + pct + '%</span>' : '') +
+        '</p>' +
+      '</div>' +
+      '<span class="chap-arrow">›</span>' +
+      '</div>';
   }
 
   function render() {
@@ -250,6 +269,6 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v27"></script>
+<script src="js/ai-window.js?v=v28"></script>
 </body>
 </html>

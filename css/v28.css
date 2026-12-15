@@ -1,0 +1,308 @@
+/* ==================================================================
+   视觉升级 v28
+   ==================================================================
+   上一版的三个具体问题（对着 1440×1000 截图量出来的）：
+
+   1. 章节行 98px 高，只放两行字（名称 25px + 题数 21px），
+      多出来的全是 padding 与 flex 居中带来的空洞；一屏只看得到 8 章。
+   2. 题数在每行右侧重复显示两次（chap-cnt 与 chap-meta 各一份）。
+   3. 层级平：标题 27px 与正文 15px 之间只有 17px 的次级标题，
+      卡片、分隔、统计条之间没有视觉节奏，整页像"白纸上一堆白盒子"。
+
+   改法（对齐 StudyLab 那套成熟信息密度）：
+     · 章节行压到 60px，题数只留一处，进度做成细条
+     · 章节列表改两列网格（宽屏），一屏看 12+ 章
+     · 统计条改成带色块的紧凑视图，不再是一排同样的白胶囊
+     · 导航分组化（课程 / 复习），与 StudyLab 一致
+     · 统一圆角/阴影/描边三档，禁止逐处硬编码
+   ================================================================== */
+
+/* ---------- 一、设计令牌收紧 ---------- */
+:root {
+  --r-1: 8px;
+  --r-2: 11px;
+  --r-3: 14px;
+  --line-strong: #cfdde1;
+  --ink-invert: #ffffff;
+  --ok-line: #b9dcc8;
+  --bad-line: #f0c4c1;
+
+  /* 字号阶梯：只在 5 档里取值，别的地方不要再写 px */
+  --fs-xs: 11.5px;
+  --fs-sm: 12.5px;
+  --fs-md: 13.5px;
+  --fs-base: 14.5px;
+  --fs-lg: 16px;
+  --fs-xl: 20px;
+  --fs-2xl: 26px;
+}
+
+/* ---------- 二、章节行：98px → 60px ---------- */
+.chap-list {
+  display: grid;
+  gap: 8px;
+  /* 宽屏两列：一屏从 8 章变 16 章。窄屏自动回单列 */
+  grid-template-columns: repeat(auto-fill, minmax(430px, 1fr));
+}
+@media (max-width: 900px) {
+  .chap-list { grid-template-columns: 1fr; }
+}
+
+.chap {
+  display: grid;
+  grid-template-columns: 38px 1fr auto 16px;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 13px;
+  border-radius: var(--r-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  transition: border-color .13s, background .13s, transform .13s;
+}
+.chap:hover {
+  transform: none;
+  border-color: var(--brand-3);
+  background: var(--brand-soft-2);
+  box-shadow: none;
+}
+
+.chap-no {
+  width: 38px; height: 38px;
+  border-radius: var(--r-1);
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: grid; place-items: center;
+  font-size: var(--fs-sm); font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.3px;
+}
+
+.chap-body { min-width: 0; }
+.chap-name {
+  font-size: var(--fs-base);
+  font-weight: 600;
+  line-height: 1.45;
+  margin: 0;
+  /* 长章节名最多两行，不再单行截断成 "…" */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+}
+.chap-meta {
+  font-size: var(--fs-xs);
+  color: var(--ink-4);
+  display: flex; gap: 10px; align-items: center;
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
+/* 右侧题数只保留这一处（原来 chap-cnt 与 chap-meta 各显示一次） */
+.chap-right { display: none; }
+
+.chap-arrow { color: var(--ink-4); font-size: 14px; }
+
+/* 迷你进度条：显示该章已刷比例 */
+.chap-prog {
+  grid-column: 2 / 5;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--line-2);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.chap-prog > i {
+  display: block; height: 100%;
+  background: var(--brand-3);
+  border-radius: 2px;
+  transition: width .3s;
+}
+
+/* ---------- 三、统计条：从一排白胶囊改成信息块 ---------- */
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+.stat-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 10px 13px;
+  border-radius: var(--r-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: var(--fs-xs);
+  color: var(--ink-4);
+  line-height: 1.3;
+}
+/* 标记是「标签 + <b>数字</b>」的结构。列向布局会把标签排到上面，
+   这里让它变成「大数字在上、小标签在下」——读数据时数字优先。 */
+.stat-chip b {
+  order: -1;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.4px;
+  line-height: 1.15;
+}
+.stat-chip.brand { background: var(--brand-soft-2); border-color: #cfe3e8; }
+.stat-chip.brand b { color: var(--brand); }
+.stat-chip.accent { background: var(--accent-soft); border-color: #f0dcc0; }
+.stat-chip.accent b { color: var(--accent); }
+
+/* ---------- 四、页头：标题与描述成组，不再散 ---------- */
+.page-head {
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line-2);
+}
+.page-title {
+  font-size: var(--fs-2xl);
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -.5px;
+  margin: 0 0 5px;
+}
+.page-sub {
+  font-size: var(--fs-md);
+  color: var(--ink-3);
+  margin: 0;
+  max-width: 74ch;
+  line-height: 1.6;
+}
+
+/* ---------- 五、区块标题：加序号感与留白节奏 ---------- */
+.sec-head {
+  margin: 26px 0 10px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--line-2);
+}
+.sec-title { font-size: var(--fs-lg); font-weight: 700; gap: 8px; }
+.sec-title .dot {
+  width: 3px; height: 15px; border-radius: 2px;
+  background: var(--brand); flex: none;
+}
+.sec-count {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--ink-4);
+  padding-left: 3px;
+}
+.sec-more { font-size: var(--fs-sm); color: var(--brand); font-weight: 600; }
+
+/* ---------- 六、工具栏：一行放齐，分隔清楚 ---------- */
+.toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: var(--r-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.tb-label { font-size: var(--fs-xs); color: var(--ink-4); font-weight: 600; letter-spacing: .3px; }
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: var(--r-1);
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.seg button {
+  border: 0; background: transparent;
+  padding: 5px 11px;
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
+  border-right: 1px solid var(--line-2);
+  transition: background .12s, color .12s;
+}
+.seg button:last-child { border-right: 0; }
+.seg button:hover { background: var(--brand-soft-2); color: var(--brand); }
+.seg button.on { background: var(--brand); color: #fff; }
+
+/* ---------- 七、卡片三档统一 ---------- */
+.card,
+.book,
+.doc,
+.q {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line);
+}
+
+/* ---------- 八、侧栏分组（配合 shell.js 的分组渲染） ---------- */
+.sh-nav-group {
+  padding: 14px 20px 5px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--ink-4);
+  letter-spacing: .8px;
+}
+.sh-nav-group:first-of-type { padding-top: 6px; }
+
+/* ---------- 九、首页指标卡：固定 4 列会让第 5 个掉下来留一大片空 ---------- */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+}
+.metric {
+  border-radius: var(--r-2);
+  border: 1px solid var(--line);
+  padding: 13px 15px;
+  box-shadow: none;
+  transition: border-color .13s;
+}
+.metric:hover { border-color: var(--line-strong); }
+.metric-k { font-size: var(--fs-xs); color: var(--ink-4); margin-bottom: 5px; }
+.metric-v {
+  font-size: 24px; font-weight: 700; line-height: 1.1;
+  letter-spacing: -.6px; font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.metric-s { font-size: var(--fs-xs); color: var(--ink-4); margin-top: 4px; line-height: 1.4; }
+
+/* ---------- 十、首页「学习板块」卡片：去掉内部的假分隔线 ---------- */
+.mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.mod, .mod-card {
+  border-radius: var(--r-3);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  padding: 16px 18px;
+}
+.mod .mod-tags, .mod-card .mod-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.mod .mod-tags span, .mod-card .mod-tags span {
+  font-size: var(--fs-xs);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  color: var(--ink-3);
+}
+/* 卡片底部动作：不再用横线切开，改成右对齐的链接 */
+.mod .mod-go, .mod-card .mod-go {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--fs-sm); font-weight: 600; color: var(--brand);
+  margin-top: 2px;
+}
+
+/* ---------- 十一、底部收尾 ---------- */
+@media (max-width: 720px) {
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .metric-v { font-size: 19px; }
+}
+
+/* ---------- 十二、窄屏收敛（放最后，覆盖上面的宽屏规则） ---------- */
+@media (max-width: 720px) {
+  .page-title { font-size: 21px; }
+  .stat-row { grid-template-columns: repeat(2, 1fr); }
+  .stat-chip b { font-size: 17px; }
+  .chap { grid-template-columns: 32px 1fr 14px; padding: 9px 11px; }
+  .chap-no { width: 32px; height: 32px; font-size: 11px; }
+  .metrics { grid-template-columns: repeat(2, 1fr); }
+  .metric-v { font-size: 19px; }
+}

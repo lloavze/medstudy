@@ -12,16 +12,33 @@
   const COLLAPSE_KEY = 'sl:shell:collapsed';
 
   const NAV = [
-    { k: 'home', t: '首页', h: 'index.html', icon: 'home' },
-    { k: 'bank', t: '题库', h: 'bank.html', icon: 'book' },
-    { k: 'paper', t: '模拟考试', h: 'paper.html', icon: 'clock' },
-    { k: 'review', t: '今日复习', h: 'review.html', icon: 'clock' },
-    { k: 'books', t: '教材手册', h: 'books.html', icon: 'layers' },
-    { k: 'wrong', t: '错题本', h: 'wrong.html', icon: 'wrong' },
-    { k: 'docs', t: '讲解', h: 'docs.html', icon: 'microscope' },
-    { k: 'history', t: '学习记录', h: 'history.html', icon: 'list' },
-    { k: 'settings', t: '设置', h: 'settings.html', icon: 'settings' }
+    { k: 'home', t: '首页', h: 'index.html', icon: 'home', g: '学习' },
+    { k: 'bank', t: '题库', h: 'bank.html', icon: 'book', g: '学习' },
+    { k: 'paper', t: '模拟考试', h: 'paper.html', icon: 'clock', g: '学习' },
+    { k: 'books', t: '教材手册', h: 'books.html', icon: 'layers', g: '学习' },
+    { k: 'docs', t: '讲解', h: 'docs.html', icon: 'microscope', g: '学习' },
+    { k: 'review', t: '今日复习', h: 'review.html', icon: 'clock', g: '复习' },
+    { k: 'wrong', t: '错题本', h: 'wrong.html', icon: 'wrong', g: '复习' },
+    { k: 'history', t: '学习记录', h: 'history.html', icon: 'list', g: '复习' },
+    { k: 'settings', t: '设置', h: 'settings.html', icon: 'settings', g: '' }
   ];
+
+  /** 按 g 分组渲染导航；g 为空的不加分组长 */
+  function renderNav(cur) {
+    const out = [];
+    let lastG = null;
+    NAV.forEach(function (n) {
+      if (n.g && n.g !== lastG) {
+        out.push('<div class="sh-nav-group">' + esc(n.g) + '</div>');
+        lastG = n.g;
+      }
+      out.push('<button class="sh-link' + (n.k === cur ? ' active' : '') +
+        '" data-h="' + n.h + '">' +
+        icon(n.icon) + '<span class="t">' + esc(n.t) + '</span>' +
+        '<span class="count" data-count="' + n.k + '" hidden></span></button>');
+    });
+    return out.join('');
+  }
 
   const ICONS = {
     home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/>',
@@ -170,11 +187,7 @@
           '<span class="sh-brand-text"><b>医学学习站</b><span>Study · Practice</span></span>' +
         '</button>' +
         '<nav class="sh-links" id="sh-links">' +
-          NAV.map(function (n) {
-            return '<button class="sh-link' + (n.k === cur ? ' active' : '') + '" data-h="' + n.h + '">' +
-              icon(n.icon) + '<span class="t">' + esc(n.t) + '</span>' +
-              '<span class="count" data-count="' + n.k + '" hidden></span></button>';
-          }).join('') +
+          renderNav(cur) +
         '</nav>' +
         '<div class="sh-bottom">' +
           '<div class="sh-note"><span class="dot"></span>本机学习空间</div>' +
