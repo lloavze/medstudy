@@ -12,7 +12,7 @@
    ================================================================== */
 'use strict';
 
-var CACHE = 'medstudy-v37';
+var CACHE = 'medstudy-v38';
 
 /* 首屏必需（一次装好，之后秒开） */
 var CORE = [
@@ -22,8 +22,8 @@ var CORE = [
   './paper.html', './rescue.html', './search.html', './books.html',
   './book.html', './docs.html', './patho.html',
   './manifest.webmanifest',
-  './css/app.css', './css/v28.css', './css/v29-patho.css',
-  './js/core.js', './js/kbsearch.js', './js/store3.js', './js/shell.js',
+  './css/app.css', './css/v28.css', './css/v29-patho.css', './css/v30.css',
+  './js/core.js', './js/kbsearch.js', './js/store3.js', './js/shell.js', './js/v30.js',
   './js/mock.js', './js/paper.js', './js/ai-window.js', './js/cloud-ai.js',
   './js/vendor/panzoom.js'
 ];
