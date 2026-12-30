@@ -22,6 +22,8 @@
   let WEAK = true;
   let POOL = 'all';             // 'all' | 'wrong' | 'mark' | 'todo'
   let BANK = 'patho';
+  let PREVIEW_SEED = 0;         // 预览与真正开考共用同一个 seed（保证是一套题）
+  let PENDING_CFG = null;       // 预览确认后原样交给 start()，不在两次之间重算
 
   const $ = function (id) { return document.getElementById(id); };
   const esc = function (s) {
@@ -124,7 +126,9 @@
   function setN(slug, chapter, n) {
     const k = selKey(slug, chapter);
     if (!SEL[k]) return;
-    const max = SEL[k].total;
+    // 当前题池下的真实可抽数量（切题池后 total 会变）
+    const max = chapterCount(slug, chapter) || SEL[k].total || 0;
+    SEL[k].total = max;
     SEL[k].n = Math.max(0, Math.min(max, n | 0));
     render();
   }
@@ -229,12 +233,15 @@
             '<span class="pp-ch-meta">' + pool.length + '/' + total + ' 题</span>' +
             accHtml +
           '</label>' +
-          (on ? '<div class="pp-ch-num">' +
-            '<button type="button" class="pp-nbtn" data-step="-1" data-ch="' + esc(ch) + '">−</button>' +
-            '<input type="number" class="pp-nin" data-nin="' + esc(ch) + '" value="' + q + '" min="0" max="' + pool.length + '">' +
-            '<button type="button" class="pp-nbtn" data-step="1" data-ch="' + esc(ch) + '">＋</button>' +
-            '<span class="pp-ch-unit">题</span>' +
-          '</div>' : '') +
+          (on ? (MODE === 'manual'
+            ? '<div class="pp-ch-num">' +
+                '<button type="button" class="pp-nbtn" data-step="-1" data-ch="' + esc(ch) + '">−</button>' +
+                '<input type="number" class="pp-nin" data-nin="' + esc(ch) + '" value="' + q + '" min="0" max="' + pool.length + '">' +
+                '<button type="button" class="pp-nbtn" data-step="1" data-ch="' + esc(ch) + '">＋</button>' +
+                '<span class="pp-ch-unit">题</span>' +
+              '</div>'
+            : '<div class="pp-ch-num"><span class="pp-ch-unit">本章 ' + q + ' 题</span></div>')
+            : '') +
         '</div>';
       }).join('');
 
@@ -276,6 +283,8 @@
       CUR_SLUG = slug;
       $('pp-loading') && ($('pp-loading').remove());
       try { await loadSubject(slug); } catch (err) { /* ignore */ }
+      // 非「全部题」池要真实题目才能数出每章可用题量
+      if (POOL !== 'all') { try { await ensureQuestions(slug); } catch (err) { /* ignore */ } }
       render();
     });
 
@@ -285,16 +294,9 @@
       if (stepBtn) {
         const ch = stepBtn.dataset.ch;
         const k = selKey(CUR_SLUG, ch);
-        if (SEL[k]) {
-          const info = computeQuota();
+        if (SEL[k] && MODE === 'manual') {
           const step = +stepBtn.dataset.step;
-          if (MODE === 'manual') {
-            setN(CUR_SLUG, ch, (SEL[k].n || 0) + step);
-          } else {
-            // equal/total 模式下用 +1/-1 调整"该章在总配额中的份数"
-            SEL[k].n = Math.max(0, (SEL[k].n || 0) + step);
-            applyManualFromN();
-          }
+          setN(CUR_SLUG, ch, (SEL[k].n || 0) + step);
         }
         return;
       }
@@ -326,8 +328,9 @@
       }
       MODE = m;
       this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
-      $('pp-mode-opt').hidden = (m === 'manual');
-      $('pp-opt-manual').hidden = (m !== 'manual');
+      // 本卷题量（按总数分配） / 每章题量（每章均等） / 手动时用每章输入框
+      $('pp-mode-opt').hidden = (m !== 'total');
+      $('pp-opt-manual').hidden = (m !== 'equal');
       render();
     });
 
@@ -351,11 +354,14 @@
     $('pp-weak').addEventListener('change', function () { WEAK = this.checked; });
 
     // 题池
-    $('pp-pool').addEventListener('click', function (e) {
+    $('pp-pool').addEventListener('click', async function (e) {
       const b = e.target.closest('button');
       if (!b) return;
       POOL = b.dataset.pool;
       this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      if (POOL !== 'all' && CUR_SLUG) {
+        try { await ensureQuestions(CUR_SLUG); } catch (err) { /* ignore */ }
+      }
       render();
     });
 
@@ -391,6 +397,7 @@
     // 预览面板里的按钮
     document.addEventListener('click', function (e) {
       if (e.target.closest('[data-pp-preview-close]')) {
+        PENDING_CFG = null;
         const d = $('ppPreview');
         if (d) { d.style.display = 'none'; }
         return;
@@ -407,6 +414,7 @@
   async function showPreview(info) {
     const dlg = $('ppPreview');
     if (!dlg) { doStart(); return; }
+    PENDING_CFG = null;
     const btn = $('pp-start');
     if (btn) { btn.disabled = true; btn.textContent = '正在准备预览…'; }
     let buckets = [];
@@ -419,11 +427,13 @@
     }
     if (btn) { btn.disabled = false; btn.textContent = '预览试卷 →'; }
     if (!buckets.length) { SL.toast('选中的章节没有可出卷的题目'); return; }
-    const quota = info.quota;
-    // 按配额抽一份样例（题目就是真正会出的那些）
-    const sample = SLMock.drawFromBuckets(buckets, {
-      count: info.total, quota: quota, seed: Date.now() % 2147483647, preferImg: true
-    });
+    // 预览和正式开考共用同一份组卷配置与 seed：预览看到的就是真正会考的题
+    PREVIEW_SEED = Date.now() % 2147483647;
+    const cfg = buildExamCfg(info, buckets, PREVIEW_SEED);
+    const p = SLMock.plan(cfg);
+    if (!p || !p.chosen.length) { SL.toast('这个范围内没有可用题目'); return; }
+    PENDING_CFG = cfg;
+    const sample = { list: p.chosen };
     const byCh = {};
     sample.list.forEach(function (q) {
       const c = q.chapter || '未分类';
@@ -473,11 +483,11 @@
   async function materialize(buckets) {
     const out = [];
     for (const b of buckets) {
-      // 只下载被选中的科目（不是全部科目）
+    // 只下载被选中的科目（不是全部科目）
       const qs = await ensureQuestions(b.slug);
-      const pool = qs.filter(function (q) {
+      const pool = filterPool(qs.filter(function (q) {
         return (q.chapter || '未分类') === b.label;
-      }).filter(isExamGradeable);
+      }), b.slug);
       if (pool.length) {
         out.push({ key: b.key, slug: b.slug, label: b.label,
                    questions: pool, n: b.n, total: pool.length, _count: pool.length });
@@ -486,11 +496,50 @@
     return out;
   }
 
+  /** 由 info + 已物化的 buckets 构造组卷配置（预览 / 开考共用，只差 seed 来源） */
+  function buildExamCfg(info, buckets, seed) {
+    const quota = {};
+    buckets.forEach(function (b) {
+      const want = info.quota[b.key];
+      quota[b.key] = Math.max(0, Math.min(want == null ? b.questions.length : want, b.questions.length));
+    });
+    const title = buckets.length === 1 ? buckets[0].label : (buckets.length + ' 个章节组合');
+    // 跨科目组卷时不能只记一个 bank，否则卷里的题会全被算到同一个科目名下。
+    // bankOf 记录每题真正所属的科目，bank 只作为兜底。
+    const slugsInPaper = Object.keys(buckets.reduce(function (m, b) {
+      if (b.slug) m[b.slug] = 1; return m;
+    }, {}));
+    const bank = slugsInPaper.length === 1 ? slugsInPaper[0] : (CUR_SLUG || BANK);
+    const bankOf = {};
+    buckets.forEach(function (b) {
+      (b.questions || []).forEach(function (q) { if (q && q.id) bankOf[q.id] = b.slug || bank; });
+    });
+    return {
+      buckets: buckets, quota: quota, mode: MODE, count: info.total,
+      minutes: MINUTES, title: title, bank: bank, bankOf: bankOf,
+      weakBoost: WEAK, preferImg: true, seed: seed
+    };
+  }
+
   async function doStart() {
     const info = computeQuota();
     if (!info.total) { SL.toast('请先选择章节'); return; }
     const btn = $('pp-start');
     if (btn) { btn.disabled = true; btn.textContent = '正在生成…'; }
+    // 从预览确认进来的：直接沿用预览算好的那套 cfg / seed
+    if (PENDING_CFG) {
+      const cfg0 = PENDING_CFG;
+      PENDING_CFG = null;
+      BANK = cfg0.bank;
+      const ok0 = SLMock.start(cfg0);
+      if (!ok0) {
+        if (btn) { btn.disabled = false; btn.textContent = '预览试卷 →'; }
+        return;
+      }
+      const first0 = (cfg0.buckets.find(function (b) { return b.slug; }) || {}).slug || cfg0.bank;
+      location.href = 'quiz.html?slug=' + encodeURIComponent(first0) + '&exam=1';
+      return;
+    }
     let buckets = [];
     try {
       buckets = await materialize(info.buckets);
@@ -504,32 +553,16 @@
       SL.toast('选中的章节没有可出卷的题目');
       return;
     }
-    const quota = {};
-    buckets.forEach(function (b) {
-      const want = info.quota[b.key] || 0;
-      quota[b.key] = Math.min(want || b.questions.length, b.questions.length);
-    });
-    const title = buckets.length === 1 ? buckets[0].label : (buckets.length + ' 个章节组合');
-    // 跨科目组卷时不能只记一个 bank，否则卷里的题会全被算到同一个科目名下。
-    // bankOf 记录每题真正所属的科目，bank 只作为兜底。
-    const slugsInPaper = Object.keys(buckets.reduce(function (m, b) {
-      if (b.slug) m[b.slug] = 1; return m;
-    }, {}));
-    BANK = slugsInPaper.length === 1 ? slugsInPaper[0] : (CUR_SLUG || BANK);
-    const bankOf = {};
-    buckets.forEach(function (b) {
-      (b.questions || []).forEach(function (q) { if (q && q.id) bankOf[q.id] = b.slug || BANK; });
-    });
-    const ok = SLMock.start({
-      buckets: buckets, quota: quota, mode: MODE,
-      count: info.total, minutes: MINUTES, title: title,
-      bank: BANK, bankOf: bankOf, weakBoost: WEAK, preferImg: true
-    });
+    const cfg = buildExamCfg(info, buckets, PREVIEW_SEED || undefined);
+    PENDING_CFG = null;
+    BANK = cfg.bank;
+    const ok = SLMock.start(cfg);
     if (!ok) {
       if (btn) { btn.disabled = false; btn.textContent = '预览试卷 →'; }
       return;
     }
-    location.href = 'quiz.html?slug=' + encodeURIComponent(slugsInPaper[0] || BANK) + '&exam=1';
+    const firstSlug = (buckets.find(function (b) { return b.slug; }) || {}).slug || cfg.bank;
+    location.href = 'quiz.html?slug=' + encodeURIComponent(firstSlug) + '&exam=1';
   }
 
   /** total/equal 模式下用 +/- 调整某章题量：改成手动配额 */

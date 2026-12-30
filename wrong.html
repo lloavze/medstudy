@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>错题本 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v42">
-<link rel="stylesheet" href="css/v28.css?v=v42">
-<link rel="stylesheet" href="css/v29-patho.css?v=v42">
-<link rel="stylesheet" href="css/v30.css?v=v42">
-<link rel="stylesheet" href="css/v31.css?v=v42">
-<link rel="stylesheet" href="css/v32.css?v=v42">
-<link rel="stylesheet" href="css/v34.css?v=v42">
+<link rel="stylesheet" href="css/app.css?v=v44">
+<link rel="stylesheet" href="css/v28.css?v=v44">
+<link rel="stylesheet" href="css/v29-patho.css?v=v44">
+<link rel="stylesheet" href="css/v30.css?v=v44">
+<link rel="stylesheet" href="css/v31.css?v=v44">
+<link rel="stylesheet" href="css/v32.css?v=v44">
+<link rel="stylesheet" href="css/v34.css?v=v44">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -46,7 +46,7 @@
 .wb-btn:hover{border-color:var(--accent);color:var(--accent)}
 .wb-btn.go{background:var(--accent);border-color:var(--accent);color:#fff}
 </style>
-<script src="js/shell.js?v=v42"></script>
+<script src="js/shell.js?v=v44"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -66,11 +66,12 @@
   <div id="list"></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v42"></script>
-<script src="js/core.js?v=v42"></script>
-<script src="js/store3.js?v=v42"></script>
-<script src="js/p32-table.js?v=v42"></script>
-<script src="js/cloud-ai.js?v=v42"></script>
+<script src="js/vendor/panzoom.js?v=v44"></script>
+<script src="js/core.js?v=v44"></script>
+<script src="js/kbsearch.js?v=v44"></script>
+<script src="js/store3.js?v=v44"></script>
+<script src="js/p32-table.js?v=v44"></script>
+<script src="js/cloud-ai.js?v=v44"></script>
 <script>
 (function () {
   'use strict';
@@ -113,8 +114,16 @@
     // 只读记录（brief 快照），不拉题库
     const recs = S3.list({ type: 'wrong' });
     const out = [];
+    const histCache = {};
     recs.forEach(function (r) {
       const b = r.brief || {};
+      // 错题本要显示「你选了 X」：取最近一次判错时的 picked（brief 里没有）
+      const hm = histCache[r.bank] || (histCache[r.bank] = SL.store.historyOf(r.bank));
+      const hl = hm[r.id] || [];
+      let picked = [];
+      for (let i = hl.length - 1; i >= 0; i--) {
+        if (hl[i] && hl[i].ok === false) { picked = hl[i].picked || []; break; }
+      }
       out.push({
         slug: r.bank,
         subj: SUBJ_CACHE[r.bank] || r.bank,
@@ -131,7 +140,7 @@
           explain: b.ex || '',
           section: b.tk || ''
         },
-        rec: { picked: [], ok: false, t: r.last || 0 },
+        rec: { picked: picked, ok: false, t: r.last || 0 },
         times: r.nw || 0,
         mast: r.mast
       });
@@ -322,10 +331,13 @@
     var ans = q.answer || [];
     var h = '<div class="wb-item" data-id="' + esc(q.id) + '">';
     var wt = (it.times || 0);
+    var rpt = (window.SL && SL.getReport) ? SL.getReport(q.id) : null;
     h += '<div><span class="wb-tag">' + esc(it.subj) + '</span>';
     if (wt > 1) h += '<span class="wb-tag" style="background:var(--bad-soft);color:var(--bad)">错过 ' + wt + ' 次</span>';
     if (q.chapter) h += '<span class="wb-tag">' + esc(q.chapter) + '</span>';
     if (q.source) h += '<span class="wb-tag">' + esc(String(q.source).slice(0, 18)) + '</span>';
+    if (rpt) h += '<span class="wb-tag" style="background:var(--bad-soft);color:var(--bad)">' +
+      (rpt.type === 'chapter' ? '章节放错' : '题目有误') + '</span>';
     h += '</div>';
     h += '<div class="wb-stem">' + esc(q.stem) + '</div>';
 
@@ -355,6 +367,7 @@
          esc(ans.join(' ') || '见解析') + '</span>';
     h += '<button class="wb-btn go" data-go="1">重做这题</button>';
     h += '<button class="wb-btn" data-master="1">标记已掌握</button>';
+    h += '<button class="wb-btn" data-report="1">' + (rpt ? '修改报错' : '题目报错') + '</button>';
     h += '</div></div>';
     return h;
   }
@@ -363,14 +376,20 @@
     renderSum();
     renderBar();
     renderChapterBar();
-    var list = state.items.filter(function (it) {
-      return state.filter === 'all' || it.subj === state.filter;
-    });
+    // 统一用 filtered()：科目 + 章节两个筛选都要生效
+    var list = filtered();
     if (!state.items.length) {
       document.getElementById('list').innerHTML =
         '<div class="empty"><div class="empty-ico">✓</div>' +
         '<p class="empty-t">还没有错题</p>' +
         '<p class="empty-s">去刷题吧，答错的题会自动收进这里</p></div>';
+      return;
+    }
+    if (!list.length) {
+      document.getElementById('list').innerHTML =
+        '<div class="empty"><div class="empty-ico">∅</div>' +
+        '<p class="empty-t">没有符合条件的错题</p>' +
+        '<p class="empty-s">换个筛选条件试试</p></div>';
       return;
     }
     var h = list.map(renderItem).join('');
@@ -412,6 +431,14 @@
         SL.toast('已标记掌握');
       };
     });
+    document.querySelectorAll('[data-report]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.closest('.wb-item').dataset.id;
+        var it = state.items.filter(function (x) { return x.q.id === id; })[0];
+        if (!it) return;
+        if (SL.openReport) SL.openReport(it.q, it.slug, function () { render(); });
+      };
+    });
   }
 
   async function boot() {
@@ -450,9 +477,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v42"></script>
-<script src="js/v30.js?v=v42"></script>
-<script src="js/v31.js?v=v42"></script>
-<script src="js/v31-snapshot.js?v=v42"></script>
+<script src="js/ai-window.js?v=v44"></script>
+<script src="js/v30.js?v=v44"></script>
+<script src="js/v31.js?v=v44"></script>
+<script src="js/v31-snapshot.js?v=v44"></script>
 </body>
 </html>

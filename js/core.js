@@ -500,7 +500,8 @@
     reset() {
       // 清全部学习记录（含 v3 记录表），但**保留备份**
       const keys = [K.ans, K.mark, K.known, K.last, K.read, K.note, K.examLog, K.streak,
-                    'sl:v3:rec', 'sl:v3:meta', 'sl:ev', 'sl:imported'];
+                    'sl:v3:rec', 'sl:v3:meta', 'sl:v3:alias', 'sl:ev', 'sl:imported',
+                    'sl:notes', 'sl:report', K.settings, K.pref, 'sl:theme'];
       keys.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
       // 必须让 store3 丢掉内存缓存，否则下一次 save() 会把旧记录整份写回去
       try { if (window.SL && SL.store3) SL.store3.reload(); } catch (e) {}
@@ -536,9 +537,10 @@
     }
     if (s.compact) root.dataset.compact = '1';
     else delete root.dataset.compact;
-    // 主题跟随设置页；没有显式设置时保持 CSS 里的 auto
+    // 主题由 v31.js 通过 sl:theme 统一管理（浅/深 + 资料页强制浅色）。
+    // 这里只在显式写入 settings.theme 时覆盖，绝不清掉 v31 已经设好的 data-theme
+    //（否则设置页改任何一项都会把深色主题冲回浅色）。
     if (s.theme) root.dataset.theme = s.theme;
-    else delete root.dataset.theme;
   }
   SL.applySettings = applySettings;
   SL.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
@@ -1303,6 +1305,98 @@
     write(NOTE_KEY, all);
   };
 
+  /* ---------------- 题目报错（题目有误 / 章节放错） ---------------- */
+  const REPORT_KEY = 'sl:report';   // { qid: { type:'question'|'chapter', note, bank, chapter, stem, t } }
+  SL.getReportAll = function () {
+    return read(REPORT_KEY, {});
+  };
+  SL.getReport = function (qid) {
+    const all = read(REPORT_KEY, {});
+    return all[qid] || null;
+  };
+  SL.setReport = function (q, bank, rec) {
+    if (!q || !q.id) return null;
+    const all = read(REPORT_KEY, {});
+    all[q.id] = Object.assign({
+      type: 'question', note: '', bank: bank || '',
+      chapter: q.chapter || '', stem: String(q.stem || '').slice(0, 120), t: Date.now()
+    }, rec || {});
+    write(REPORT_KEY, all);
+    return all[q.id];
+  };
+  SL.clearReport = function (qid) {
+    const all = read(REPORT_KEY, {});
+    if (all[qid]) { delete all[qid]; write(REPORT_KEY, all); }
+  };
+
+  let _reportQ = null, _reportBank = '', _reportCb = null, _reportType = 'question';
+  function openReport(q, bank, cb) {
+    let box = document.getElementById('reportBox');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'reportBox';
+      box.className = 'rpt-box';
+      box.innerHTML =
+        '<div class="rpt-card" role="dialog" aria-modal="true" aria-label="标记题目问题">' +
+          '<div class="rpt-h"><span>标记这道题</span>' +
+            '<button type="button" class="btn sm" data-rpt-close>关闭</button></div>' +
+          '<div class="rpt-b">' +
+            '<div class="rpt-q" id="rptStem"></div>' +
+            '<div class="rpt-types" id="rptTypes">' +
+              '<button type="button" data-rpt-type="question"><b>题目有误</b>' +
+                '<small>题干 / 选项 / 答案 / 解析有问题</small></button>' +
+              '<button type="button" data-rpt-type="chapter"><b>章节放错</b>' +
+                '<small>这题不属于当前章节或科目</small></button>' +
+            '</div>' +
+            '<textarea class="rpt-ta" id="rptNote" maxlength="500" ' +
+              'placeholder="可选：具体哪里错（比如：答案应为 B；这题应属于「呼吸系统」章）"></textarea>' +
+          '</div>' +
+          '<div class="rpt-act">' +
+            '<button type="button" class="btn sm" data-rpt-clear>取消标记</button>' +
+            '<span class="sp"></span>' +
+            '<button type="button" class="btn primary sm" data-rpt-save>保存标记</button>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(box);
+      box.addEventListener('click', function (e) {
+        if (e.target === box || e.target.closest('[data-rpt-close]')) { box.classList.remove('open'); return; }
+        const tb = e.target.closest('[data-rpt-type]');
+        if (tb) {
+          _reportType = tb.dataset.rptType;
+          box.querySelectorAll('[data-rpt-type]').forEach(function (b) { b.classList.toggle('on', b === tb); });
+          return;
+        }
+        if (e.target.closest('[data-rpt-clear]')) {
+          if (_reportQ) { SL.clearReport(_reportQ.id); SL.toast('已取消报错标记'); }
+          box.classList.remove('open');
+          if (_reportCb) _reportCb();
+          return;
+        }
+        if (e.target.closest('[data-rpt-save]')) {
+          if (!_reportQ) return;
+          SL.setReport(_reportQ, _reportBank, {
+            type: _reportType === 'chapter' ? 'chapter' : 'question',
+            note: box.querySelector('#rptNote').value.trim()
+          });
+          SL.toast(_reportType === 'chapter' ? '已标记：章节放错' : '已标记：题目有误');
+          box.classList.remove('open');
+          if (_reportCb) _reportCb();
+        }
+      });
+    }
+    _reportQ = q; _reportBank = bank || ''; _reportCb = cb || null;
+    const cur = SL.getReport(q.id);
+    _reportType = (cur && cur.type) || 'question';
+    box.querySelector('#rptStem').textContent = String(q.stem || '').slice(0, 140);
+    box.querySelectorAll('[data-rpt-type]').forEach(function (b) {
+      b.classList.toggle('on', b.dataset.rptType === _reportType);
+    });
+    box.querySelector('#rptNote').value = (cur && cur.note) || '';
+    box.classList.add('open');
+    setTimeout(function () { const ta = box.querySelector('#rptNote'); if (ta) ta.focus(); }, 60);
+  }
+  SL.openReport = openReport;
+
   /** 复制当前题目的直达链接（含 focus 参数，quiz.html 已支持定位） */
   SL.copyLink = function (slug, qid) {
     const url = location.origin + location.pathname +
@@ -1552,6 +1646,9 @@
     const marked = SL.store.has(K.mark, o.bank, q.id);
     const known = SL.store.has(K.known, o.bank, q.id);
     const noteText = o.bank ? SL.getNote(q.id) : '';
+    const rpt = SL.getReport(q.id);
+    if (rpt) tags.push('<span class="q-tag rpt-tag" title="' + SL.esc(rpt.note || '') + '">' +
+      (rpt.type === 'chapter' ? '章节放错' : '题目有误') + '</span>');
 
     let body = '';
     const isPicQ = picMode === 'four' || picMode === 'pair';
@@ -1619,6 +1716,9 @@
       '<div class="q-head">' + tags.join('') + '<span class="q-head-sp"></span>' +
       '<button class="q-icon-btn' + (marked ? ' on' : '') + '" data-act="mark" title="收藏 (M)">★</button>' +
       '<button class="q-icon-btn' + (noteText ? ' on' : '') + '" data-act="note" title="我的笔记">✎</button>' +
+      '<button class="q-icon-btn report' + (rpt ? ' on' : '') + '" data-act="report" title="' +
+        (rpt ? ('已标记：' + (rpt.type === 'chapter' ? '章节放错' : '题目有误') + '（点击修改）') : '题目有误 / 章节放错') +
+        '">⚠</button>' +
       '<button class="q-icon-btn" data-act="copy" title="复制本题链接">🔗</button>' +
       '<button class="q-icon-btn known' + (known ? ' on' : '') + '" data-act="known" title="标为熟悉 (K)">✓</button>' +
       '</div>' +
@@ -1689,14 +1789,29 @@
     });
     if (this.page >= Math.ceil(this.list.length / this.per)) this.page = 0;
 
-    // 练习顺序：设置里选「顺序练习」就不打乱。
-    // 以前 order 只写不读，选什么都没区别。
+    // 顺序规则：
+    //   1) 带 ids（今日复习 / 错题练习卷）→ 按传入的优先级顺序排
+    //   2) 设置「顺序练习」→ 按章节 + 题号排
+    //   3) 默认「乱序练习」→ 每道题第一次出现时分配一个随机键，之后保持稳定
+    //      （翻页 / 加载更多 / 重新 apply 都不会让当前题跳走）
     const ord = (window.SL && SL.settings) ? SL.settings().order : 'shuffled';
-    if (ord === 'ordered') {
+    if (f.ids && f.ids.length) {
+      const pos = {};
+      f.ids.forEach(function (id, i) { pos[id] = i; });
+      this.list.sort(function (a, b) { return (pos[a.id] || 0) - (pos[b.id] || 0); });
+    } else if (ord === 'ordered') {
       this.list.sort(function (a, b) {
         const ca = a.chapter || '', cb = b.chapter || '';
         if (ca !== cb) return ca < cb ? -1 : 1;
         return String(a.id) < String(b.id) ? -1 : 1;
+      });
+    } else {
+      if (!this._shuf) this._shuf = {};
+      const sh = this._shuf;
+      this.list.forEach(function (q) { if (sh[q.id] == null) sh[q.id] = Math.random(); });
+      this.list.sort(function (a, b) {
+        const x = sh[a.id], y = sh[b.id];
+        return x == null || y == null ? 0 : x - y;
       });
     }
     return this.list;
@@ -1846,6 +1961,7 @@
     // 触屏长按 500ms 排除选项（考公 App 同款做法）
     let pressTimer = null, pressTarget = null, longPressed = false;
     this.mount.addEventListener('pointerdown', function (e) {
+      if (self._examMode) return;                  // 考试模式由 mock.js 接管，练习处理器不参与
       if (e.pointerType === 'mouse') return;      // 鼠标用右键
       const opt = e.target.closest('.opt');
       if (!opt) return;
@@ -1870,10 +1986,12 @@
     this.mount.addEventListener('pointercancel', clearPress);
     this.mount.addEventListener('pointerleave', clearPress);
     this.mount.addEventListener('click', function (e) {
+      if (self._examMode) return;
       if (longPressed) { e.preventDefault(); e.stopPropagation(); longPressed = false; }
     }, true);
 
     this.mount.addEventListener('contextmenu', function (e) {
+      if (self._examMode) return;
       const opt = e.target.closest('.opt');
       if (!opt) return;
       e.preventDefault();
@@ -1886,6 +2004,7 @@
       self.toggleElim(q, i);
     });
     this.mount.addEventListener('click', function (e) {
+      if (self._examMode) return;
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       const card = btn.closest('.q');
@@ -1899,6 +2018,7 @@
       else if (act === 'submit') self.submit(q);
       else if (act === 'mark') self.toggle(K.mark, q);
       else if (act === 'note') openNote(q, self);
+      else if (act === 'report') openReport(q, self.bank, function () { self.render(); });
       else if (act === 'copy') SL.copyLink(self.bank, q.id);
       else if (act === 'known') self.toggle(K.known, q);
     });
@@ -1918,6 +2038,6 @@
 
   SL.fail = function (err) {
     return '<div class="tip warn"><span class="ic">⚠</span><div>加载失败：' +
-      SL.esc(err && err.message || err) + '<br>请确认本地服务已启动（在项目目录运行 <code>start.bat</code>）。</div></div>';
+      SL.esc(err && err.message || err) + '<br>请检查网络连接后刷新页面重试。</div></div>';
   };
 })();

@@ -12,7 +12,7 @@
    ================================================================== */
 'use strict';
 
-var CACHE = 'medstudy-v42';
+var CACHE = 'medstudy-v44';
 
 /* 首屏必需（一次装好，之后秒开） */
 var CORE = [
@@ -25,7 +25,7 @@ var CORE = [
   './css/app.css', './css/v28.css', './css/v29-patho.css', './css/v30.css', './css/v31.css', './css/v32.css', './css/v34.css',
   './js/core.js', './js/kbsearch.js', './js/store3.js', './js/shell.js', './js/v30.js', './js/v31.js', './js/v31-snapshot.js', './js/p32-table.js',
   './js/mock.js', './js/paper.js', './js/ai-window.js', './js/cloud-ai.js',
-  './js/vendor/panzoom.js'
+  './js/vendor/panzoom.js', './js/qr-card.js'
 ];
 
 self.addEventListener('install', function (e) {
@@ -143,7 +143,8 @@ self.addEventListener('fetch', function (e) {
         }
         return res;
       }).catch(function () {
-        return caches.match(req).then(function (hit) { return hit || Response.error(); });
+        // 资源 URL 带 ?v=v44 版本号，预缓存的是不带参数的 URL：离线兜底要忽略查询串
+        return caches.match(req, { ignoreSearch: true }).then(function (hit) { return hit || Response.error(); });
       })
     );
     return;

@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>刷题 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v42">
-<link rel="stylesheet" href="css/v28.css?v=v42">
-<link rel="stylesheet" href="css/v29-patho.css?v=v42">
-<link rel="stylesheet" href="css/v30.css?v=v42">
-<link rel="stylesheet" href="css/v31.css?v=v42">
-<link rel="stylesheet" href="css/v32.css?v=v42">
-<link rel="stylesheet" href="css/v34.css?v=v42">
+<link rel="stylesheet" href="css/app.css?v=v44">
+<link rel="stylesheet" href="css/v28.css?v=v44">
+<link rel="stylesheet" href="css/v29-patho.css?v=v44">
+<link rel="stylesheet" href="css/v30.css?v=v44">
+<link rel="stylesheet" href="css/v31.css?v=v44">
+<link rel="stylesheet" href="css/v32.css?v=v44">
+<link rel="stylesheet" href="css/v34.css?v=v44">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v42"></script>
+<script src="js/shell.js?v=v44"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -69,12 +69,12 @@
 
 <!-- 模拟考试设置 -->
 
-<script src="js/vendor/panzoom.js?v=v42"></script>
-<script src="js/core.js?v=v42"></script>
-<script src="js/kbsearch.js?v=v42"></script>
-<script src="js/store3.js?v=v42"></script>
-<script src="js/p32-table.js?v=v42"></script>
-<script src="js/cloud-ai.js?v=v42"></script>
+<script src="js/vendor/panzoom.js?v=v44"></script>
+<script src="js/core.js?v=v44"></script>
+<script src="js/kbsearch.js?v=v44"></script>
+<script src="js/store3.js?v=v44"></script>
+<script src="js/p32-table.js?v=v44"></script>
+<script src="js/cloud-ai.js?v=v44"></script>
 <script>
 (function () {
   'use strict';
@@ -193,8 +193,11 @@
     hintLine();
     // 记录最近学习位置
     if (!isPatho) {
+      const cq = curQ();
       SL.store.last({ slug: realSlug, title: META.name, chapter: CH || '',
-                      href: 'quiz.html?slug=' + realSlug + (KIND ? '&kind=' + KIND : '') + (CH ? '&ch=' + encodeURIComponent(CH) : '') + '&i=' + idx });
+                      href: 'quiz.html?slug=' + realSlug + (KIND ? '&kind=' + KIND : '') +
+                        (CH ? '&ch=' + encodeURIComponent(CH) : '') + '&i=' + idx +
+                        (cq ? '&focus=' + encodeURIComponent(cq.id) : '') });
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -225,7 +228,13 @@
       let added = 0;
       LOADER.questions.forEach(function (q) { if (!known[q.id]) { quiz.all.push(q); added++; } });
       if (added) {
+        const curId = curQ() ? curQ().id : '';
         quiz.apply();
+        // 乱序模式重新 apply 会重排整个列表：要回到当前这道题，而不是停在原下标
+        if (curId) {
+          const ni = quiz.list.findIndex(function (q) { return q.id === curId; });
+          if (ni >= 0) idx = ni;
+        }
         quiz.page = idx;
         quiz.render();
         head();
@@ -297,6 +306,8 @@
     let body;
     if (isPic) {
       body = SL.picGridHTML(q, { locked: false, picked: picked === undefined ? [] : [SLMock.idxToKey(q, picked)] });
+      // 练习引擎的 pick-img 在考试里不生效：统一换成考试处理器认的 exam-pick
+      body = body.replace(/data-act="pick-img"/g, 'data-act="exam-pick"');
       // 考试中：图片选项只标记已选，不判对错
       body = body.replace(/ class="pic-opt([^"]*)"/g, function (m, cls) {
         return ' class="pic-opt' + cls.replace(/\b(right|wrong)\b/g, '') + '"';
@@ -319,7 +330,7 @@
     const pics = SL.picMode(q) === 'four' ? '' : SL.qImgs(q, { locked: false, picked: [] });
     const stem = '<div class="q-stem">' + SL.esc(q.stem || '') + '</div>';
 
-    $('q').innerHTML = '<article class="q q-exam' + (isPic ? ' q-pic' : '') + '">' +
+    $('q').innerHTML = '<article class="q q-exam' + (isPic ? ' q-pic' : '') + '" data-id="' + SL.esc(q.id) + '">' +
       '<div class="q-head">' +
         '<span class="q-no">' + (E.position + 1) + '</span>' +
         '<span class="q-tag">模拟考场</span>' +
@@ -553,6 +564,7 @@
     document.addEventListener('keydown', function (e) {
       if (MODE !== 'exam') return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); finishExam(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const q = SLMock.qAt(E.position);
       if (!q) return;
@@ -563,7 +575,6 @@
         if (E.position < E.ids.length - 1) examGo(E.position + 1); else finishExam();
         return;
       }
-      if ((e.metaKey || e.ctrlKey) && k === 'Enter') { e.preventDefault(); finishExam(); return; }
       if (k === 'f' || k === 'F') {
         e.preventDefault();
         const qq = SLMock.qAt(SLMock.EXAM.position);
@@ -572,7 +583,8 @@
         return;
       }
       const n = /^[1-8]$/.test(k) ? +k - 1 : 'abcdefgh'.indexOf(k.toLowerCase());
-      if (n >= 0 && n < (q.options || []).length) { e.preventDefault(); SLMock.select(n); examDraw(); }
+      const optN = (q.options && q.options.length) ? q.options.length : (q.imageOptions || []).length;
+      if (n >= 0 && n < optN) { e.preventDefault(); SLMock.select(n); examDraw(); }
     });
   }
 
@@ -683,6 +695,8 @@
         bindMockFinish();
         // 考试模式：从 localStorage 恢复（题目本体也存着，不依赖分片）
         if (!SLMock.resume()) {
+          // 到点自动交卷的结果页已由 onFinish 渲染：留下看成绩，别再跳走
+          if (SLMock.EXAM && SLMock.EXAM.finished && (SLMock.EXAM.ids || []).length) return;
           location.href = 'paper.html?slug=' + encodeURIComponent(realSlug);
           return;
         }
@@ -692,6 +706,7 @@
         $('sheet').classList.add('exam-mode');
         $('btnMark').style.display = 'none';
         $('btnKnown').style.display = 'none';
+        quiz._examMode = true;     // 练习处理器（点击/长按/右键排除）整个退出考试界面
         MODE = 'exam';
         // 考试模式不需要「离线保存本题库」（题目已随考试存在本地）
         var obx = $('offlineBox'); if (obx) obx.hidden = true;
@@ -791,9 +806,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v42"></script>
-<script src="js/v30.js?v=v42"></script>
-<script src="js/v31.js?v=v42"></script>
-<script src="js/v31-snapshot.js?v=v42"></script>
+<script src="js/ai-window.js?v=v44"></script>
+<script src="js/v30.js?v=v44"></script>
+<script src="js/v31.js?v=v44"></script>
+<script src="js/v31-snapshot.js?v=v44"></script>
 </body>
 </html>

@@ -366,18 +366,4 @@
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', build);
   } else build();
-
-  // 清掉旧版 Service Worker 缓存（改版后老资源会被 SW 缓存住）
-  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        regs.forEach(function (r) {
-          caches.keys().then(function (keys) {
-            keys.forEach(function (k) { if (k.indexOf('medstudy') === 0) caches.delete(k); });
-          });
-          r.update();
-        });
-      }).catch(function () { /* ignore */ });
-    });
-  }
 })();

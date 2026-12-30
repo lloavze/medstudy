@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>数据救援 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v42">
-<link rel="stylesheet" href="css/v28.css?v=v42">
-<link rel="stylesheet" href="css/v29-patho.css?v=v42">
-<link rel="stylesheet" href="css/v30.css?v=v42">
-<link rel="stylesheet" href="css/v31.css?v=v42">
-<link rel="stylesheet" href="css/v32.css?v=v42">
-<link rel="stylesheet" href="css/v34.css?v=v42">
+<link rel="stylesheet" href="css/app.css?v=v44">
+<link rel="stylesheet" href="css/v28.css?v=v44">
+<link rel="stylesheet" href="css/v29-patho.css?v=v44">
+<link rel="stylesheet" href="css/v30.css?v=v44">
+<link rel="stylesheet" href="css/v31.css?v=v44">
+<link rel="stylesheet" href="css/v32.css?v=v44">
+<link rel="stylesheet" href="css/v34.css?v=v44">
 <style>
 .rs-sec { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg);
           padding: 18px 20px; margin-bottom: 16px; }
@@ -107,10 +107,12 @@
   </section>
 </main>
 
-<script src="js/core.js?v=v42"></script>
-<script src="js/store3.js?v=v42"></script>
-<script src="js/p32-table.js?v=v42"></script>
-<script src="js/shell.js?v=v42"></script>
+<script src="js/core.js?v=v44"></script>
+<script src="js/kbsearch.js?v=v44"></script>
+<script src="js/store3.js?v=v44"></script>
+<script src="js/p32-table.js?v=v44"></script>
+<script src="js/cloud-ai.js?v=v44"></script>
+<script src="js/shell.js?v=v44"></script>
 <script>
 (function () {
   'use strict';
@@ -341,6 +343,39 @@
     }
     SL.store.set(K.mark, nextMark);
 
+    // v3 记录表（错题本 / 今日复习 / 统计的唯一数据源）也要同步换题号，
+    // 否则救援完 sl:ans 变了、错题本还认着旧 id 显示一堆孤儿。
+    try {
+      const S3 = window.SL && SL.store3;
+      if (S3 && S3.load && S3.save) {
+        S3.reload();
+        const R = S3.load();
+        Object.keys(remap).forEach(function (oldId) {
+          const nid = remap[oldId];
+          if (!nid || oldId === nid || !R[oldId]) return;
+          const src = R[oldId];
+          const dst = R[nid];
+          if (dst) {
+            // 新题号已有记录：合并统计，保留已掌握 / 收藏
+            dst.n = (dst.n || 0) + (src.n || 0);
+            dst.nw = (dst.nw || 0) + (src.nw || 0);
+            dst.mk = dst.mk || src.mk;
+            dst.mast = dst.mast || src.mast;
+            dst.brief = dst.brief || src.brief;
+            dst.last = Math.max(dst.last || 0, src.last || 0);
+            delete R[oldId];
+          } else {
+            src.id = nid;
+            if (idToBank[nid]) src.bank = idToBank[nid];
+            R[nid] = src;
+            delete R[oldId];
+          }
+        });
+        S3.save();
+        S3.reload();
+      }
+    } catch (e2) { /* ignore */ }
+
     log('log3', '✅ 已迁移 ' + moved + ' 条记录');
     log('log3', '请刷新页面查看效果。如需回退，点「恢复备份」。');
     refreshStat();
@@ -408,9 +443,9 @@
   renderHistory();
 })();
 </script>
-<script src="js/ai-window.js?v=v42"></script>
-<script src="js/v30.js?v=v42"></script>
-<script src="js/v31.js?v=v42"></script>
-<script src="js/v31-snapshot.js?v=v42"></script>
+<script src="js/ai-window.js?v=v44"></script>
+<script src="js/v30.js?v=v44"></script>
+<script src="js/v31.js?v=v44"></script>
+<script src="js/v31-snapshot.js?v=v44"></script>
 </body>
 </html>

@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>今日复习 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v42">
-<link rel="stylesheet" href="css/v28.css?v=v42">
-<link rel="stylesheet" href="css/v29-patho.css?v=v42">
-<link rel="stylesheet" href="css/v30.css?v=v42">
-<link rel="stylesheet" href="css/v31.css?v=v42">
-<link rel="stylesheet" href="css/v32.css?v=v42">
-<link rel="stylesheet" href="css/v34.css?v=v42">
+<link rel="stylesheet" href="css/app.css?v=v44">
+<link rel="stylesheet" href="css/v28.css?v=v44">
+<link rel="stylesheet" href="css/v29-patho.css?v=v44">
+<link rel="stylesheet" href="css/v30.css?v=v44">
+<link rel="stylesheet" href="css/v31.css?v=v44">
+<link rel="stylesheet" href="css/v32.css?v=v44">
+<link rel="stylesheet" href="css/v34.css?v=v44">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v42"></script>
+<script src="js/shell.js?v=v44"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -50,11 +50,12 @@
   <div id="list"><div class="skel" style="height:160px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v42"></script>
-<script src="js/core.js?v=v42"></script>
-<script src="js/store3.js?v=v42"></script>
-<script src="js/p32-table.js?v=v42"></script>
-<script src="js/cloud-ai.js?v=v42"></script>
+<script src="js/vendor/panzoom.js?v=v44"></script>
+<script src="js/core.js?v=v44"></script>
+<script src="js/kbsearch.js?v=v44"></script>
+<script src="js/store3.js?v=v44"></script>
+<script src="js/p32-table.js?v=v44"></script>
+<script src="js/cloud-ai.js?v=v44"></script>
 <script>
 (function () {
   'use strict';
@@ -323,10 +324,14 @@
   $('btnStart').addEventListener('click', function () {
     const list = filtered();
     if (!list.length) { SL.toast('没有可复习的题'); return; }
-    // 全部同一科目就跳该科目的刷题页；跨科目则按第一个科目来
+    // 全部同一科目就跳该科目的刷题页；跨科目时刷题页一次只能带一个 slug，
+    // 先做优先级最高的那科，并明确告诉用户还有别的科目没带上
     const slug = list[0].slug;
-    const ids = list.filter(function (x) { return x.slug === slug; })
-      .map(function (x) { return x.q.id; }).join(',');
+    const same = list.filter(function (x) { return x.slug === slug; });
+    const ids = same.map(function (x) { return x.q.id; }).join(',');
+    if (same.length < list.length) {
+      SL.toast('跨科目复习：先进入「' + subjLabel(slug) + '」' + same.length + ' 题，其余科目回本页再点', 2600);
+    }
     location.href = 'quiz.html?slug=' + encodeURIComponent(slug) +
       (ids ? '&ids=' + encodeURIComponent(ids) : '');
   });
@@ -342,9 +347,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v42"></script>
-<script src="js/v30.js?v=v42"></script>
-<script src="js/v31.js?v=v42"></script>
-<script src="js/v31-snapshot.js?v=v42"></script>
+<script src="js/ai-window.js?v=v44"></script>
+<script src="js/v30.js?v=v44"></script>
+<script src="js/v31.js?v=v44"></script>
+<script src="js/v31-snapshot.js?v=v44"></script>
 </body>
 </html>

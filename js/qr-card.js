@@ -60,12 +60,27 @@
     }
   }
 
+  /** 二维码库按需加载：只有局域网部署（/api/laninfo 有 IP）时才需要，省 56KB */
+  function loadQRCodeLib() {
+    if (typeof qrcode !== 'undefined') return Promise.resolve(true);
+    return new Promise(function (resolve) {
+      const s = document.createElement('script');
+      s.src = 'js/vendor/qrcode.js?v=v44';
+      s.async = true;
+      s.onload = function () { resolve(true); };
+      s.onerror = function () { resolve(false); };
+      (document.head || document.documentElement).appendChild(s);
+    });
+  }
+
   async function render() {
     // 只在首页显示
     const p = location.pathname.split('/').pop() || 'index.html';
     if (p !== 'index.html' && p !== '') return;
     // 离线版（file://）没有接口
     if (location.protocol === 'file:') return;
+    // GitHub Pages 等纯静态托管没有 /api/laninfo，省掉一次必然 404 的请求
+    if (/\.github\.io$/i.test(location.hostname)) return;
 
     let info = null;
     try {
@@ -80,6 +95,7 @@
 
     injectCSS();
     const urls = info.ips.map(function (ip) { return 'http://' + ip + ':' + info.port + '/'; });
+    await loadQRCodeLib();
     const qr = buildQR(urls[0], 4);
 
     const card = document.createElement('div');

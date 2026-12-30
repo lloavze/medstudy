@@ -255,7 +255,11 @@
     return true;
   }
 
-  function start(cfg) {
+  /**
+   * 组卷计划（不改 EXAM，不落盘）：预览页和真正开考共用。
+   * 同一份 cfg（同 buckets 顺序 + 同 quota + 同 seed）一定得到同一批题。
+   */
+  function plan(cfg) {
     /* keepMasteredInMock：设置里"模考是否抽已掌握的题"。
        以前这个开关只写不读。关掉时把已标掌握（mast=1）的题从抽题池里排掉，
        这样"模考只考还没掌握的"才真的成立。 */
@@ -276,11 +280,21 @@
         return { key: b.key, label: b.label, questions: pool };
       })
       .filter(function (b) { return b.questions.length; });
-    if (!buckets.length) { SL.toast('选中的章节没有可出卷的题目（简答/填空题不参与模考）'); return false; }
-    if (masteredDrop) SL.toast('已跳过 ' + masteredDrop + ' 道你标为「已掌握」的题');
+    if (!buckets.length) return null;
 
     const seed = cfg.seed || (Date.now() % 2147483647);
-    let quota = allocate(buckets, cfg);
+    // 调用方（组卷页 / 只错题再考 / 练最弱那章）传了 quota 就按它来，
+    // 并夹到真实题池大小；没传才按 mode 现算。
+    let quota;
+    if (cfg.quota && Object.keys(cfg.quota).length) {
+      quota = {};
+      buckets.forEach(function (b) {
+        const want = (cfg.quota[b.key] != null) ? cfg.quota[b.key] : b.questions.length;
+        quota[b.key] = Math.max(0, Math.min(want | 0, b.questions.length));
+      });
+    } else {
+      quota = allocate(buckets, cfg);
+    }
 
     // 弱项加权：最薄弱的章节额外加题（从其他章节匀过来）
     let weakKeys = [];
@@ -300,13 +314,27 @@
 
     const total = Object.keys(quota).reduce(function (a, k) { return a + quota[k]; }, 0);
     const r = drawFromBuckets(buckets, {
-      count: cfg.count || total,
+      count: total,
       quota: quota, seed: seed,
       imgRatio: cfg.imgRatio, preferImg: cfg.preferImg !== false,
       weakKeys: weakKeys
     });
-    const chosen = r.list;
+    return {
+      buckets: buckets, quota: quota, weakKeys: weakKeys, seed: seed,
+      total: total, chosen: r.list, perBucket: r.perBucket,
+      masteredDrop: masteredDrop
+    };
+  }
+
+  function start(cfg) {
+    const p = plan(cfg);
+    if (!p) { SL.toast('选中的章节没有可出卷的题目（简答/填空题不参与模考）'); return false; }
+    if (p.masteredDrop) SL.toast('已跳过 ' + p.masteredDrop + ' 道你标为「已掌握」的题');
+    const chosen = p.chosen;
     if (!chosen.length) { SL.toast('这个范围内没有可用题目'); return false; }
+    const quota = p.quota;
+    const weakKeys = p.weakKeys;
+    const seed = p.seed;
 
     EXAM.id = uid();
     EXAM.startedAt = Date.now();
@@ -323,7 +351,7 @@
     EXAM.bankOf = cfg.bankOf || null;
     EXAM.seed = seed;
     EXAM.weakChapter = weakKeys.length ? weakKeys[0] : null;
-    EXAM.plan = { quota: quota, perBucket: r.perBucket, mode: cfg.mode };
+    EXAM.plan = { quota: quota, perBucket: p.perBucket, mode: cfg.mode };
     EXAM.qmap = {};
     chosen.forEach(function (q) { EXAM.qmap[q.id] = q; });
     EXAM.optOrder = buildOptOrder(chosen, seed, cfg.shuffleOptions !== false);
@@ -361,7 +389,8 @@
   function resume() {
     const d = read(K.EXAM, null);
     if (!d || !d.ids || !d.ids.length) return false;
-    if (d.deadline && Date.now() >= d.deadline) { finish(true); return false; }
+    // 已交卷的残留状态不再恢复（否则进考场界面后点不动也交不了卷）
+    if (d.finished) { clear(); return false; }
     EXAM.id = d.id; EXAM.startedAt = d.startedAt; EXAM.deadline = d.deadline;
     EXAM.minutes = d.minutes; EXAM.ids = d.ids; EXAM.answers = d.answers || {};
     EXAM.position = d.position || 0; EXAM.finished = !!d.finished;
@@ -372,6 +401,8 @@
     // 读回题目本体（考试题可能不在当前分片里）
     EXAM.qmap = {};
     (d.questions || []).forEach(function (q) { EXAM.qmap[q.id] = q; });
+    // 超时判定必须在状态恢复之后：否则 finish(true) 拿着空 EXAM 交卷
+    if (EXAM.deadline && Date.now() >= EXAM.deadline) { finish(true); return false; }
     // 恢复后重新启动倒计时
     if (EXAM.deadline && !EXAM.finished) startClock();
     return true;
@@ -557,7 +588,6 @@
     });
     write(K.LOG, log.slice(0, 50));
     clear();
-    save();
 
     if (window.SLMock && SLMock.onFinish) SLMock.onFinish(v, timedOut, items);
   }
@@ -578,7 +608,7 @@
 
   window.SLMock = {
     EXAM: EXAM,
-    start: start, resume: resume, clear: clear,
+    start: start, plan: plan, resume: resume, clear: clear,
     select: select, finish: finish,
     toggleFlag: toggleFlag, isFlagged: isFlagged, flagCount: flagCount,
     stats: stats, statsByChapter: statsByChapter,

@@ -39,7 +39,7 @@
     s.id = 'aiwin-css';
     s.textContent = `
 .aw-fab{position:fixed;right:22px;bottom:22px;z-index:80;width:54px;height:54px;border-radius:50%;
-  background:var(--primary,#173e82);color:#fff;border:0;box-shadow:0 6px 22px rgba(23,62,130,.32);
+  background:var(--brand,#0d5a68);color:#fff;border:0;box-shadow:0 6px 22px rgba(23,62,130,.32);
   display:grid;place-items:center;cursor:pointer;transition:transform .14s,box-shadow .14s}
 .aw-fab:hover{transform:translateY(-2px);box-shadow:0 10px 28px rgba(23,62,130,.4)}
 .aw-fab svg{width:24px;height:24px}
@@ -63,35 +63,35 @@
 .aw-h .st i.search{background:#e0a94a}
 .aw-h .sp{flex:1}
 .aw-h button{border:0;background:transparent;padding:4px 7px;border-radius:6px;color:var(--sub,#5d718c);font-size:15px;line-height:1}
-.aw-h button:hover{background:#e7eefa;color:var(--primary,#173e82)}
+.aw-h button:hover{background:#e7eefa;color:var(--brand,#0d5a68)}
 
 .aw-mode{flex:none;display:flex;gap:6px;padding:7px 10px;border-bottom:1px solid #eef2f8;align-items:center;flex-wrap:wrap}
 .aw-mode .seg{display:inline-flex;border:1px solid var(--border,#dbe5f3);border-radius:7px;overflow:hidden}
 .aw-mode .seg button{border:0;border-radius:0;padding:4px 10px;font-size:12px;background:#fff;color:var(--sub,#5d718c)}
-.aw-mode .seg button.on{background:var(--primary,#173e82);color:#fff}
+.aw-mode .seg button.on{background:var(--brand,#0d5a68);color:#fff}
 .aw-mode select{font-size:12px;padding:3px 7px;border-radius:6px;border:1px solid var(--border,#dbe5f3);max-width:130px}
 .aw-mode .sp{flex:1}
-.aw-mode .ctx{font-size:11.5px;color:var(--primary,#173e82);background:#f0f6ff;border:1px solid #cfe0f7;
+.aw-mode .ctx{font-size:11.5px;color:var(--brand,#0d5a68);background:#f0f6ff;border:1px solid #cfe0f7;
   border-radius:20px;padding:2px 9px;display:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .aw-mode .ctx.on{display:block}
 
 .aw-b{flex:1;overflow-y:auto;padding:12px 13px;display:flex;flex-direction:column;gap:10px;background:#fbfcfe}
 .aw-msg{max-width:92%;padding:8px 11px;border-radius:10px;font-size:13.5px;line-height:1.68;white-space:pre-wrap;word-break:break-word}
-.aw-msg.u{align-self:flex-end;background:var(--primary,#173e82);color:#fff;border-bottom-right-radius:3px}
+.aw-msg.u{align-self:flex-end;background:var(--brand,#0d5a68);color:#fff;border-bottom-right-radius:3px}
 .aw-msg.a{align-self:flex-start;background:#fff;border:1px solid var(--border,#dbe5f3);border-bottom-left-radius:3px}
 .aw-msg.sys{align-self:center;background:transparent;color:var(--sub,#5d718c);font-size:12px;padding:2px 6px;max-width:100%;text-align:center}
 .aw-msg.err{align-self:flex-start;background:#fdf6f2;border:1px solid #e6c4b4;color:#a3401d;font-size:12.5px}
 .aw-msg b{font-weight:600}
 .aw-msg code{background:#eef2f9;padding:1px 4px;border-radius:4px;font-size:12.5px}
-.aw-msg .cur{display:inline-block;width:7px;height:14px;background:var(--primary,#173e82);vertical-align:-2px;
+.aw-msg .cur{display:inline-block;width:7px;height:14px;background:var(--brand,#0d5a68);vertical-align:-2px;
   animation:awb 1s steps(2) infinite;margin-left:2px}
 @keyframes awb{0%{opacity:1}100%{opacity:0}}
 
 .aw-hit{border:1px solid var(--border,#dbe5f3);border-radius:9px;padding:8px 10px;background:#fff;font-size:12.5px}
-.aw-hit .src{font-size:11px;color:var(--primary,#173e82);margin-bottom:3px;font-weight:600}
+.aw-hit .src{font-size:11px;color:var(--brand,#0d5a68);margin-bottom:3px;font-weight:600}
 .aw-hit .tx{color:#33415c;line-height:1.62}
 .aw-hit .tx mark{background:#fff3c4;padding:0 2px;border-radius:2px}
-.aw-hit .aw-go{display:inline-block;margin-top:5px;font-size:11.5px;color:var(--primary,#173e82);
+.aw-hit .aw-go{display:inline-block;margin-top:5px;font-size:11.5px;color:var(--brand,#0d5a68);
   text-decoration:none;font-weight:600}
 .aw-hit .aw-go:hover{text-decoration:underline}
 .aw-msg .aw-cite{margin-top:7px;padding-top:6px;border-top:1px dashed #dbe5f3;
@@ -228,19 +228,21 @@
      以前这里 fetch('/health')，但站点是纯静态（GitHub Pages），这个接口
      永远 404；首页还会顺带请求 /api/laninfo，同样是 404。
      现在只看两件真实的事：本机教材索引准备好没有、有没有填 API Key。 */
-  async function checkHealth() {
+  function checkHealth() {
     const cloud = cloudReady();
-    let kb = false, kbPages = 0;
-    if (window.SLKb) {
-      try {
-        const m = await SLKb.init();
-        kb = true;
-        kbPages = (m && m.nPage) || 0;
-      } catch (e) { kb = false; }
-    }
-    state.health = { ollama: false, cloud: cloud, models: [], kb: kb,
-                     kbChunks: kbPages, noServe: false };
+    const st = (window.SLKb && SLKb.ready && SLKb.ready() && SLKb.stats) ? SLKb.stats() : null;
+    state.health = { ollama: false, cloud: cloud, models: [],
+                     kb: !!st, kbChunks: (st && st.pages) || 0, noServe: false };
     refreshUI();
+    // 教材索引（meta.json 约 250KB）不再阻塞首屏和面板打开：放到后台慢慢载入，
+    // 载好后刷新一次状态；真正检索时 SLKb.search 自己也会 init。
+    if (window.SLKb && !st) {
+      SLKb.init().then(function (m) {
+        state.health.kb = true;
+        state.health.kbChunks = (m && m.nPage) || (window.SLKb.stats && SLKb.stats() ? SLKb.stats().pages : 0) || 0;
+        refreshUI();
+      }).catch(function () { /* 离线/加载失败就保持检索模式提示 */ });
+    }
   }
 
   function aiReady() {
@@ -347,14 +349,15 @@
       const d = Math.abs(r.top - vh * 0.3);
       if (d < bestD) { bestD = d; best = q; }
     });
-    const qid = best.dataset.qid;
-    const q = (window.SLQuiz && window.SLQuiz.qs || []).find(function (x) { return x.id === qid; });
+    const qid = best.dataset.qid || best.dataset.id;
+    let q = (window.SLQuiz && window.SLQuiz.qs || []).find(function (x) { return x.id === qid; });
+    if (!q && window.SLMock && SLMock.qAtId) q = SLMock.qAtId(qid);   // 考试模式
     if (!q) { sysMsg('未找到题目数据'); return; }
     state.ctx = {
       id: q.id, name: q.name || q.point_name || '', stem: q.stem || '',
       options: q.options || [], answer: q.answer || [],
       analyses: q.analyses || [], explain: q.explain || '', summary: q.summary || '',
-      chapter: q.chapter || ''
+      chapter: q.chapter || '', answerText: q.answerText || ''
     };
     sysMsg('已引用题目 ' + q.id + (q.name ? '（' + q.name + '）' : ''));
     refreshUI();
@@ -366,7 +369,7 @@
     const L = ['【题目】' + (c.stem || c.name)];
     if (c.options && c.options.length) {
       L.push('选项：' + c.options.map(function (o) { return o.key + '．' + o.text; }).join('　'));
-      L.push('正确答案：' + c.answer.join('') + '　' + SL.answerText(c));
+      L.push('正确答案：' + c.answer.join('') + (c.answerText ? '　' + c.answerText : ''));
     }
     if (c.summary) L.push('要点：' + c.summary);
     if (c.explain) L.push('原解析：' + c.explain);
@@ -384,27 +387,32 @@
     state.busy = true;
     el.send.disabled = true;
     addMsg('u', esc(question));
-    const box = addMsg('a', '<span class="cur"></span>');
+    const box = addMsg('a', '<span class="cur"></span><span class="muted"> 思考中…</span>');
     let acc = '';
     const ctrl = new AbortController();
     state.ctrl = ctrl;
-
-    // 先把教材检索到的原文当作依据塞给模型，让它有据可依。
-    // 注意：索引里不再存摘要（省 1.6MB），所以这里给模型的是
-    // 「书名 + 页码 + 命中词」，模型可以据此引用位置；具体原文让用户点进去看。
     const cite = [];
-    if (window.SLKb) {
-      try {
-        const hits = await SLKb.search(question, { k: 4 });
-        hits.forEach(function (h) {
-          cite.push('《' + h.name + '》第 ' + h.page + ' 页（命中 ' + h.hits +
-                    ' 处：' + (h.grams || []).slice(0, 5).join('、') + '）');
-        });
-      } catch (e) { /* 索引没准备好就算了 */ }
-    }
-    const ctx = ctxText();
-
     try {
+      // 教材检索限时：索引已就绪才查（最多等 0.6s），否则先直接回答，别让首问变慢
+      if (window.SLKb && SLKb.ready && SLKb.ready()) {
+        try {
+          const hits = await Promise.race([
+            SLKb.search(question, { k: 4 }),
+            new Promise(function (res) { setTimeout(function () { res([]); }, 600); })
+          ]);
+          if (hits && hits.length) {
+            hits.forEach(function (h) {
+              cite.push('《' + h.name + '》第 ' + h.page + ' 页（命中 ' + h.hits +
+                        ' 处：' + (h.grams || []).slice(0, 5).join('、') + '）');
+            });
+            if (!state.health.kb) {
+              state.health.kb = true;
+              state.health.kbChunks = (SLKb.stats && SLKb.stats() ? SLKb.stats().pages : 0) || 0;
+            }
+          }
+        } catch (e) { /* 索引没准备好就算了 */ }
+      }
+      const ctx = ctxText();
       await CloudAI.ask(question, ctx, function (_d, full) {
         acc = full;
         box.innerHTML = md(full) + '<span class="cur"></span>';
@@ -429,6 +437,7 @@
       state.busy = false;
       state.ctrl = null;
       el.send.disabled = false;
+      try { refreshUI(); } catch (e) { /* ignore */ }
     }
   }
 
@@ -509,15 +518,10 @@
     const v = el.inp.value.trim();
     if (!v) return;
     el.inp.value = '';
-    // AI 通道现在免 Key 常开，但「慢性阻塞性肺疾病」这种词更该走教材检索。
-    // 判据：像问句（问号/疑问词/长度大）就问 AI，否则先检索教材。
+    // 只有面板明确切到「检索」才走检索；默认/问答模式一律交给 AI，
+    // 避免输入「贫血」这种短术语时被 auto 规则误送去检索、一个字都不答。
     if (state.mode === 'search') { search(v); return; }
-    if (state.mode === 'ai') { ask(v); return; }
-    // auto：问句问 AI，关键词先检索
-    const looksQuestion = /[？?]/.test(v) ||
-      /^(什么|为什么|怎么|如何|哪|是否|能否|解释|说明|简述|列举|比较|区别|机制|原理|我)/.test(v) ||
-      v.length > 24;
-    if (looksQuestion) ask(v); else search(v);
+    ask(v);
   }
 
   /* ---------- 拖动 / 缩放 ---------- */
@@ -639,8 +643,10 @@
     injectCSS();
     if (build() === false) return;
     bind();
+    // 启动时只做同步的轻量判断，不再抢首屏去拉教材索引 meta.json
+    state.health.cloud = cloudReady();
+    state.health.kb = !!(window.SLKb && SLKb.ready && SLKb.ready());
     refreshUI();
-    checkHealth();
     el.fab.addEventListener('click', welcome);
   }
 

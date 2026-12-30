@@ -1,21 +1,21 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>设置 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v42">
-<link rel="stylesheet" href="css/v28.css?v=v42">
-<link rel="stylesheet" href="css/v29-patho.css?v=v42">
-<link rel="stylesheet" href="css/v30.css?v=v42">
-<link rel="stylesheet" href="css/v31.css?v=v42">
-<link rel="stylesheet" href="css/v32.css?v=v42">
-<link rel="stylesheet" href="css/v34.css?v=v42">
+<link rel="stylesheet" href="css/app.css?v=v44">
+<link rel="stylesheet" href="css/v28.css?v=v44">
+<link rel="stylesheet" href="css/v29-patho.css?v=v44">
+<link rel="stylesheet" href="css/v30.css?v=v44">
+<link rel="stylesheet" href="css/v31.css?v=v44">
+<link rel="stylesheet" href="css/v32.css?v=v44">
+<link rel="stylesheet" href="css/v34.css?v=v44">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v42"></script>
+<script src="js/shell.js?v=v44"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -31,11 +31,11 @@
   <div id="settingsBox"><div class="skel" style="height:220px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v42"></script>
-<script src="js/core.js?v=v42"></script><script src="js/kbsearch.js?v=v42"></script>
-<script src="js/store3.js?v=v42"></script>
-<script src="js/p32-table.js?v=v42"></script>
-<script src="js/cloud-ai.js?v=v42"></script>
+<script src="js/vendor/panzoom.js?v=v44"></script>
+<script src="js/core.js?v=v44"></script><script src="js/kbsearch.js?v=v44"></script>
+<script src="js/store3.js?v=v44"></script>
+<script src="js/p32-table.js?v=v44"></script>
+<script src="js/cloud-ai.js?v=v44"></script>
 <script>
 (function () {
   'use strict';
@@ -53,6 +53,7 @@
     const marks = SL.store.allOf(K.mark).length;
     const knowns = SL.store.allOf(K.known).length;
     const s3 = window.SL && SL.store3 ? SL.store3.stat() : null;
+    const rptN = (SL.getReportAll ? Object.keys(SL.getReportAll()).length : 0);
 
     $('settingsBox').innerHTML =
       /* ---- 学习偏好 ---- */
@@ -106,10 +107,9 @@
         '<div class="set-actions">' +
           '<button class="btn primary" id="btnExport">📤 备份学习记录</button>' +
           '<button class="btn" id="btnImport">📥 恢复学习记录</button>' +
-          '<button class="btn" id="btnImportQs">📦 导入题包（JSON）</button>' +
+          '<button class="btn" id="btnExportReports">⚠️ 导出题目报错清单（' + rptN + '）</button>' +
         '</div>' +
         '<input type="file" id="fileImport" accept="application/json,.json" hidden>' +
-        '<input type="file" id="fileImportQs" accept="application/json,.json" hidden>' +
       '</section>' +
 
       /* ---- 重置 ---- */
@@ -162,16 +162,12 @@
     bindAI();
 
     $('btnExport').addEventListener('click', exportRecords);
+    const btnRep = $('btnExportReports');
+    if (btnRep) btnRep.addEventListener('click', exportReports);
     $('btnImport').addEventListener('click', function () { $('fileImport').click(); });
     $('fileImport').addEventListener('change', function (e) {
       const f = e.target.files[0];
       if (f) importRecords(f);
-      e.target.value = '';
-    });
-    $('btnImportQs').addEventListener('click', function () { $('fileImportQs').click(); });
-    $('fileImportQs').addEventListener('change', function (e) {
-      const f = e.target.files[0];
-      if (f) importQuestions(f);
       e.target.value = '';
     });
 
@@ -191,7 +187,7 @@
         if (!reg) { tip.textContent = '没有注册离线缓存（正常联网使用即可）。'; return; }
         reg.update().then(function () {
           tip.textContent = '已检查更新。若页面仍异常，请点「清除缓存并重新加载」。';
-        }).catch(function () { tip.textContent = '检查失败：' + e.message; });
+        }).catch(function (err) { tip.textContent = '检查失败：' + ((err && err.message) || err); });
       }).catch(function () { tip.textContent = '检查失败。'; });
     });
   }
@@ -302,6 +298,18 @@
     download(JSON.stringify(data, null, 1), '医学学习站_学习记录_' + todayStr() + '.json');
     SL.toast('已导出学习记录');
   }
+  function exportReports() {
+    const all = (SL.getReportAll ? SL.getReportAll() : null) || {};
+    const ids = Object.keys(all);
+    if (!ids.length) { SL.toast('还没有标记过题目报错'); return; }
+    const data = {
+      schema: 'medstudy-reports-v1',
+      exportedAt: Date.now(),
+      reports: all
+    };
+    download(JSON.stringify(data, null, 1), '医学学习站_题目报错_' + todayStr() + '.json');
+    SL.toast('已导出 ' + ids.length + ' 条题目报错');
+  }
   function todayStr() {
     const d = new Date();
     return d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
@@ -392,30 +400,6 @@
     });
   }
 
-  /* ---------------- 导入题包 ---------------- */
-
-  function importQuestions(file) {
-    const fr = new FileReader();
-    fr.onload = function () {
-      let data;
-      try { data = JSON.parse(fr.result); }
-      catch (e) { SL.toast('文件不是合法的 JSON'); return; }
-      const qs = Array.isArray(data) ? data : (data.questions || []);
-      if (!qs.length) { SL.toast('没找到题目'); return; }
-      const bad = qs.filter(function (q) {
-        return !q || !q.id || !q.stem || !Array.isArray(q.options) || q.options.length < 2;
-      }).length;
-      if (bad) { SL.toast('有 ' + bad + ' 道题格式不符，未导入'); return; }
-      const bank = (Array.isArray(data) ? '' : (data.bank || data.slug || 'imported'));
-      const key = bank || 'imported';
-      const store = SL.store.get(K.imported || 'sl:imported', {});
-      store[key] = qs;
-      SL.store.set(K.imported || 'sl:imported', store);
-      SL.toast('已导入 ' + qs.length + ' 道题到「' + key + '」');
-    };
-    fr.readAsText(file);
-  }
-
   /* ---------------- 重置 ---------------- */
 
   function doReset(scope) {
@@ -459,11 +443,17 @@
     } else if (scope === 'ans') {
       SL.store.set(K.ans, {});
       SL.store.set(K.examLog, []);
-      try { if (window.SL && SL.store3) { SL.store3.reload(); SL.store3.save(); } } catch (e) {}
+      // 只清 sl:ans 不清 sl:v3:rec 的话，错题本 / 今日复习 / 侧栏徽标都还留着旧数据
+      try {
+        localStorage.removeItem('sl:v3:rec');
+        localStorage.removeItem('sl:v3:meta');
+        if (window.SL && SL.store3) { SL.store3.reload(); SL.store3.emit(); }
+      } catch (e) { /* ignore */ }
       SL.toast('作答记录已清空');
     } else {
       SL.store.reset();
       SL.settings({});
+      try { document.documentElement.removeAttribute('data-theme'); } catch (e) {}
       SL.toast('已恢复出厂设置');
     }
     render();
@@ -480,10 +470,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v42"></script>
-<script src="js/v30.js?v=v42"></script>
-<script src="js/v31.js?v=v42"></script>
-<script src="js/v31-snapshot.js?v=v42"></script>
+<script src="js/ai-window.js?v=v44"></script>
+<script src="js/v30.js?v=v44"></script>
+<script src="js/v31.js?v=v44"></script>
+<script src="js/v31-snapshot.js?v=v44"></script>
 </body>
 </html>
-

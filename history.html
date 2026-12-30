@@ -5,17 +5,17 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>学习记录 · 医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
-<link rel="stylesheet" href="css/app.css?v=v42">
-<link rel="stylesheet" href="css/v28.css?v=v42">
-<link rel="stylesheet" href="css/v29-patho.css?v=v42">
-<link rel="stylesheet" href="css/v30.css?v=v42">
-<link rel="stylesheet" href="css/v31.css?v=v42">
-<link rel="stylesheet" href="css/v32.css?v=v42">
-<link rel="stylesheet" href="css/v34.css?v=v42">
+<link rel="stylesheet" href="css/app.css?v=v44">
+<link rel="stylesheet" href="css/v28.css?v=v44">
+<link rel="stylesheet" href="css/v29-patho.css?v=v44">
+<link rel="stylesheet" href="css/v30.css?v=v44">
+<link rel="stylesheet" href="css/v31.css?v=v44">
+<link rel="stylesheet" href="css/v32.css?v=v44">
+<link rel="stylesheet" href="css/v34.css?v=v44">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<script src="js/shell.js?v=v42"></script>
+<script src="js/shell.js?v=v44"></script>
 </head>
 <body>
 <header id="nav"></header>
@@ -39,11 +39,12 @@
   <div id="histBody"><div class="skel" style="height:200px"></div></div>
 </main>
 
-<script src="js/vendor/panzoom.js?v=v42"></script>
-<script src="js/core.js?v=v42"></script>
-<script src="js/store3.js?v=v42"></script>
-<script src="js/p32-table.js?v=v42"></script>
-<script src="js/cloud-ai.js?v=v42"></script>
+<script src="js/vendor/panzoom.js?v=v44"></script>
+<script src="js/core.js?v=v44"></script>
+<script src="js/kbsearch.js?v=v44"></script>
+<script src="js/store3.js?v=v44"></script>
+<script src="js/p32-table.js?v=v44"></script>
+<script src="js/cloud-ai.js?v=v44"></script>
 <script>
 (function () {
   'use strict';
@@ -69,7 +70,8 @@
     if (!SL._idx) {
       try {
         await SL.index();
-        renderPractice();
+        // 只刷新仍停留在「答题记录」的页面，别把用户切到的考试/趋势 tab 冲掉
+        if (TAB === 'practice') renderPractice();
       } catch (e) { /* ignore */ }
     }
   }  function m(k, v) {
@@ -118,10 +120,13 @@
     const cls = last && last.ok === true ? 'right' : 'wrong';
     const label = last && last.ok === true ? '✓' : '✕';
     const when = last && last.t ? new Date(last.t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+    const rec3 = (window.SL && SL.store3 && SL.store3.get) ? SL.store3.get(id) : null;
+    const stem = (rec3 && rec3.brief && rec3.brief.s) ? rec3.brief.s : '';
+    const title = stem || id;
     return '<div class="hist-row ' + cls + '" data-bank="' + SL.esc(bank) + '" data-id="' + SL.esc(id) + '">' +
       '<span class="hist-badge">' + label + '</span>' +
       '<span class="hist-row-main">' +
-        '<span class="hist-row-t">' + SL.esc(id) + '</span>' +
+        '<span class="hist-row-t">' + SL.esc(title.length > 60 ? title.slice(0, 60) + '…' : title) + '</span>' +
         '<span class="hist-row-s">共 ' + list.length + ' 次 · 对 ' + right + ' 错 ' + wrong + '</span>' +
       '</span>' +
       '<span class="hist-row-time">' + when + '</span>' +
@@ -186,14 +191,16 @@
   /* ---------------- 单题回顾 ---------------- */
   async function openReview(bank, id) {
     let qs = [];
-    try {
-      qs = await SL.subjectQuestions(bank);
-    } catch (e) {
-      SL.toast('找不到这个题的题库了');
-      return;
-    }
-    const q = qs.find(function (x) { return x.id === id; });
-    if (!q) { SL.toast('题目已不在题库中'); return; }
+      try {
+        qs = await SL.subjectQuestions(bank);
+      } catch (e) {
+        SL.toast('找不到这个题的题库了');
+        return;
+      }
+      const q = qs.find(function (x) { return x.id === id; });
+      if (!q) { SL.toast('题目已不在题库中'); return; }
+      // 让 AI 小窗的「引用题目」在回顾弹层里也能找到这道题
+      try { if (!window.SLQuiz) window.SLQuiz = { qs: qs }; } catch (e) {}
     const hist = SL.store.historyOf(bank)[id] || [];
     const last = hist[hist.length - 1] || {};
     const rec = { picked: last.picked || [], ok: last.ok };
@@ -206,6 +213,14 @@
     box.querySelector('.hist-review-b').innerHTML = SL.questionHTML(q, rec, { no: '', bank: bank });
     SL.markFigRatio(box);
     SL.bindZoom(box);
+    box.addEventListener('click', function (e) {
+      const rb = e.target.closest('[data-act="report"]');
+      if (!rb || !SL.openReport) return;
+      SL.openReport(q, bank, function () {
+        box.querySelector('.hist-review-b').innerHTML = SL.questionHTML(q, rec, { no: '', bank: bank });
+        SL.markFigRatio(box);
+      });
+    });
     box.addEventListener('click', function (e) {
       if (e.target.closest('[data-close]') || e.target === box) box.remove();
     });
@@ -244,9 +259,9 @@ if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
   });
 }
 </script>
-<script src="js/ai-window.js?v=v42"></script>
-<script src="js/v30.js?v=v42"></script>
-<script src="js/v31.js?v=v42"></script>
-<script src="js/v31-snapshot.js?v=v42"></script>
+<script src="js/ai-window.js?v=v44"></script>
+<script src="js/v30.js?v=v44"></script>
+<script src="js/v31.js?v=v44"></script>
+<script src="js/v31-snapshot.js?v=v44"></script>
 </body>
 </html>

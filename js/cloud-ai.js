@@ -1,56 +1,33 @@
-/* 医学学习站 · 云端 AI 问答（线上直连，开箱即用）
+/* 医学学习站 · 云端 AI 问答（Cloudflare Workers AI 代理）
    ==================================================================
    设计目标：**打开就能问，不用申请 Key**（同学之间传网址即可用）。
 
-   通道：ModelScope 推理 API —— 已在 `~/.dsh/our-free-model` 里配好的账号，
-   实测从 https://lloavze.github.io 直连可用（CORS: ACAO=*）。
-   2026-12-15 实测可用 4 个模型，按延迟排序做自动兜底：
-     Qwen/Qwen3.8-27B                    0.9s
-     Qwen/Qwen3.8-Flash-Next             1.5s
-     Qwen/Qwen4-35B-A3B                  1.5s
-     mistralai/Mistral-Large-Instruct-2407  4.4s
-   其余模型实测 400（无 provider）/403（区域）—— 已从列表剔除。
+   通道：Cloudflare Pages Functions 代理（medstudy-ai-pages.pages.dev）
+     · 代理跑在 Cloudflare 上，Cloudflare Workers AI 的 key 存在服务端（Pages Function 源码里），
+       前端代码里没有任何 Key —— 不是明码 Key，也不怕 F12。
+     · 默认模型：@cf/qwen/qwen3.8-27b（2026-12 实测：医学问答质量好、约 2~3 秒出结果）
+     · 代理返回空/失败会自动换备用模型（llama-3.3-70b / mistral-small / gemma-sea-lion）。
+     · 用户仍可在「设置 → AI 问答」填自己的 OpenAI 兼容 Key（BYOK），BYOK 优先。
 
-   ⚠️ 安全取舍（重要，必须知道）：
-     这把 key 会出现在前端代码里，任何人 F12 就能看到并盗用额度。
-     这是「打开即用」的必然代价。缓解措施：
-       · 只开放 4 个够用的模型，不做模型选择器；
-       · 请求前检查本地配额（每人每天 30 次），挡住随手滥用；
-       · 若发现额度异常，去 settings.json 换一把 key 即可（本文件改一处）。
-     想彻底避免：改用「用户自带 Key」模式（见下方 BYOK 回退），
-     或把 key 挪到 Cloudflare Worker 后面（需要 Workers 部署权限）。
-
-   回退顺序：ModelScope → 用户自带 Key → 本地教材检索（kbsearch）
+   回退顺序：用户自带 Key → Cloudflare 代理 → 本地教材检索（kbsearch）
    ================================================================== */
 (function (global) {
   'use strict';
 
-  /* ---- 免 Key 通道（ModelScope）---- */
+  /* ---- 免 Key 通道（Cloudflare Pages 代理，key 在服务端）---- */
   var GATEWAY = {
-    base: 'https://api-inference.modelscope.cn/v1',
-    key: 'ms-4ce66401-e47c-4833-819f-c061a8239115',
+    url: 'https://medstudy-ai-pages.pages.dev',
     models: [
-      'Qwen/Qwen3.8-27B',
-      'Qwen/Qwen3.8-Flash-Next',
-      'Qwen/Qwen4-35B-A3B',
-      'mistralai/Mistral-Large-Instruct-2407'
+      '@cf/qwen/qwen3.8-27b',
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      '@cf/mistralai/mistral-small-3.1-24b-instruct'
     ],
-    // 每人每天免费问答次数。
-    //
-    // 2026-12-15 实测 ModelScope 的真实限流后重定了这个数：
-    //   · 上游不是按天算，而是「按模型的秒级滑动窗口」
-    //     60 秒内连打：第 4 次（4.6s）开始 429；等 15 秒即恢复；
-    //     62 秒里实际成功 31 次（429 之后歇一下还能继续）
-    //   · 所以「天额度」拦不住脚本（等 15 秒就能续），真正的闸门是
-    //     下面的 minGapMs 请求间隔 + 429 时换模型
-    //
-    // 结论：这个数字只是防手滑+防偶然刷屏，定得太低反而给真人添堵。
-    // 取 500 —— 正常复习一天用不到 1/5，且不会让人碰到无谓的天花板。
+    // 只在浏览器本地记一个每日次数上限，挡手滑/刷屏；真正的额度由 Cloudflare 账号控制。
     dailyFree: 500,
-    // 两次请求的最小间隔（毫秒）。命中时提示"慢一点"，不消耗次数。
-    // 真人不会 1.5 秒问一句，脚本会 —— 这是唯一有效的闸门。
-    minGapMs: 1500,
-    // 4 个模型全 429 时，建议用户等待的秒数（实测 15 秒即恢复）
+    // 两次提问的最小间隔（毫秒）：时间从「发出请求」算起，不够就自动等齐再发（不报错拦第二问）
+    minGapMs: 500,
+    // 单次请求最长等待（毫秒）
+    timeoutMs: 30000,
     cooldownHintMs: 15000
   };
 
@@ -58,8 +35,6 @@
   var KEY_STORE = 'sl:ai:byok';
   var QUOTA_STORE = 'sl:ai:quota';
   var GAP_STORE = 'sl:ai:lastAsk';
-  // 每个模型被 429 后的冷却截止时间（内存态，刷新即清）
-  var coolUntil = {};
 
   var BYOK = [
     { id: 'siliconflow', name: '硅基流动', base: 'https://api.siliconflow.cn/v1',
@@ -127,12 +102,13 @@
     q.used = (q.used || 0) + 1;
     try {
       localStorage.setItem(QUOTA_STORE, JSON.stringify(q));
-      localStorage.setItem(GAP_STORE, String(Date.now()));
     } catch (e) {}
     return q.used;
   }
 
-  /** 距上次提问过了多久（毫秒）。用于节奏限制，真人不会 1.5 秒问一句。 */
+  function markAskStart() {
+    try { localStorage.setItem(GAP_STORE, String(Date.now())); } catch (e) {}
+  }
   function sinceLastAsk() {
     try {
       var t = Number(localStorage.getItem(GAP_STORE) || 0);
@@ -169,7 +145,7 @@
     return msgs;
   }
 
-  /* ---------------- 底层：一次流式请求 ---------------- */
+  /* ---------------- 底层：一次流式请求（BYOK 用） ---------------- */
   async function streamOnce(url, headers, body, onDelta, signal) {
     var r = await fetch(url, {
       method: 'POST', headers: headers,
@@ -214,61 +190,65 @@
     return acc;
   }
 
-  /* ---------------- 免 Key 通道：多模型依次尝试 ---------------- */
+  /* ---------------- 免 Key 通道：Cloudflare Pages 代理 ---------------- */
   async function askGateway(q, ctx, cites, onDelta, signal) {
     if (quotaLeft() <= 0) {
       throw new Error('今天的免费问答次数（' + GATEWAY.dailyFree +
         ' 次）用完了。明天自动恢复，或在设置页填自己的 Key。');
     }
-    // 节奏限制：防脚本刷，不防真人。命中时不计次、不报错，提示等一下。
+    // 节奏限制：防脚本刷，不防真人。间隔不够自动等齐再发，不再报错拦住第二问。
     var gap = sinceLastAsk();
     if (gap < GATEWAY.minGapMs) {
-      var wait = Math.ceil((GATEWAY.minGapMs - gap) / 1000);
-      throw new Error('问得有点快，等 ' + wait + ' 秒再问。');
+      await new Promise(function (res) { setTimeout(res, GATEWAY.minGapMs - gap); });
     }
+    markAskStart();
+
     var msgs = buildMessages(q, ctx, cites);
-    var lastErr = null;
-    var allLimited = true;      // 是否所有失败都是 429
-    // 按顺序试：某模型 429/403/400 就换下一个。
-    // 实测上游是「按模型的秒级窗口」，一个模型 429 不代表别的也 429，
-    // 所以换模型是最有效的续命手段。
-    for (var i = 0; i < GATEWAY.models.length; i++) {
-      var model = GATEWAY.models[i];
-      // 冷却期内直接跳过：上一轮刚被限流的模型，这一轮不用再试
-      var cool = coolUntil[model] || 0;
-      if (cool > Date.now()) continue;
-      try {
-        var full = await streamOnce(
-          GATEWAY.base + '/chat/completions',
-          { 'Content-Type': 'application/json',
-            'Authorization': 'Bearer ' + GATEWAY.key },
-          { model: model, messages: msgs, stream: true,
-            temperature: 0.3, max_tokens: 1200 },
-          onDelta, signal
-        );
-        if (full && full.trim()) {
-          quotaUse();
-          return full;
-        }
-        lastErr = new Error('模型无返回');
-        allLimited = false;
-      } catch (e) {
-        if (e && e.name === 'AbortError') throw e;
-        lastErr = e;
-        var st = e && e.status;
-        if (st === 429) {
-          // 记下冷却时间，下次直接跳过它（实测 15 秒足够恢复）
-          coolUntil[model] = Date.now() + GATEWAY.cooldownHintMs;
-        } else {
-          allLimited = false;
-        }
+    var reqCtrl = new AbortController();
+    var timedOut = false;
+    var timer = setTimeout(function () { timedOut = true; reqCtrl.abort(); }, GATEWAY.timeoutMs);
+    var onOuterAbort = function () { reqCtrl.abort(); };
+    if (signal) {
+      if (signal.aborted) reqCtrl.abort();
+      else signal.addEventListener('abort', onOuterAbort, { once: true });
+    }
+    try {
+      var r = await fetch(GATEWAY.url + '/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: msgs,
+          model: GATEWAY.models[0],
+          temperature: 0.3,
+          max_tokens: 1200
+        }),
+        signal: reqCtrl.signal
+      });
+      var text = await r.text();
+      var data = null;
+      try { data = JSON.parse(text); } catch (e) {}
+      if (!r.ok) {
+        var msg = (data && (data.error || (data.errors && data.errors[0] && data.errors[0].message))) ||
+          ('HTTP ' + r.status + (text ? '：' + text.slice(0, 120) : ''));
+        var err = new Error(msg);
+        err.status = r.status;
+        throw err;
       }
+      var content = (data && (data.content || data.result)) || '';
+      if (typeof content !== 'string' || !content.trim()) {
+        throw new Error((data && data.error) || '模型没有返回内容');
+      }
+      content = content.trim();
+      if (onDelta) onDelta(content, content);
+      quotaUse();
+      return content;
+    } catch (e) {
+      if (timedOut) throw new Error('AI 响应超时，请稍后重试。');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      if (signal && signal.removeEventListener) signal.removeEventListener('abort', onOuterAbort);
     }
-    if (allLimited) {
-      throw new Error('现在问的人太多，模型都排队了。等 ' +
-        Math.round(GATEWAY.cooldownHintMs / 1000) + ' 秒再问。');
-    }
-    throw lastErr || new Error('所有模型都不可用');
   }
 
   /* ---------------- 自带 Key 通道 ---------------- */
@@ -287,7 +267,7 @@
 
   /* ---------------- 对外 ---------------- */
   /**
-   * 问答。优先用自带 Key（更稳），否则走免 Key 通道。
+   * 问答。优先用自带 Key（更稳），否则走 Cloudflare 代理。
    */
   async function ask(q, ctx, onDelta, signal, cites) {
     if (byokReady()) {
@@ -295,12 +275,8 @@
         return await askBYOK(q, ctx, cites, onDelta, signal);
       } catch (e) {
         if (e && e.name === 'AbortError') throw e;
-        // 自带 Key 失败（过期/额度）→ 落到免 Key
-        try {
-          return await askGateway(q, ctx, cites, onDelta, signal);
-        } catch (e2) {
-          throw e2;
-        }
+        // 自带 Key 失败（过期/额度）→ 落到 Cloudflare 代理
+        return await askGateway(q, ctx, cites, onDelta, signal);
       }
     }
     return askGateway(q, ctx, cites, onDelta, signal);
@@ -321,14 +297,13 @@
     errText: function (e) {
       var m = (e && e.message) || String(e);
       if (/Failed to fetch|NetworkError|load failed/i.test(m)) {
-        return '连不上服务。检查网络，或稍后再试。';
+        return '连不上 AI 服务。检查网络，或稍后再试。';
       }
-      if (/问得有点快/.test(m)) return m;
       if (/HTTP 429|访问量过大|rate/i.test(m)) {
         return '当前请求太多，稍等几秒再问。';
       }
       if (/HTTP 401|令牌无效|invalid/i.test(m)) {
-        return '通道凭据失效了。去设置页填自己的 Key，或联系维护者换一把。';
+        return 'AI 代理凭据失效了，请联系站点维护者更新代理配置。';
       }
       return m;
     }
