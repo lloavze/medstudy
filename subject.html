@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#0d5a68">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <script src="js/shell.js?v=v45"></script>
-<link rel="stylesheet" href="css/all.css?v=v45">
+<link rel="stylesheet" href="css/all.css?v=v46">
 </head>
 <body>
 <header id="nav"></header>
@@ -36,6 +36,7 @@
     </div>
     <span class="tb-spacer"></span>
     <button class="btn" id="btnWrong">只练错题</button>
+    <button class="btn" id="btnRandom" title="从本科目随机抽一题">随机一题</button>
     <button class="btn primary" id="btnAll">刷全部 →</button>
   </div>
 
@@ -46,7 +47,7 @@
     <div class="skel" style="height:60px"></div></div>
 </main>
 
-<script src="js/site.js?v=v46"></script>
+<script src="js/site.js?v=v47"></script>
 <script>
 (function () {
   'use strict';
@@ -236,6 +237,17 @@
       });
       document.getElementById('btnWrong').addEventListener('click', function () {
         location.href = 'quiz.html?slug=' + CUR + '&state=wrong';
+      });
+      document.getElementById('btnRandom').addEventListener('click', function () {
+        const chs = ((META && META.chapters) || []).filter(function (c) { return c.n > 0; });
+        if (!chs.length) { SL.toast('这个科目还没有题目'); return; }
+        const c = chs[Math.floor(Math.random() * chs.length)];
+        const i = Math.floor(Math.random() * c.n);
+        const p = new URLSearchParams();
+        p.set('slug', CUR);
+        p.set('ch', c.name);
+        p.set('i', String(i));
+        location.href = 'quiz.html?' + p.toString();
       });
 
       const seg = document.getElementById('segState');

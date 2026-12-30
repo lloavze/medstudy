@@ -1,0 +1,55 @@
+/* ==================================================================
+   v35 轻量打磨：只调对比度、焦点、微交互和打印，不改布局结构
+   ================================================================== */
+
+/* 浅色模式：次要文字提高一档对比度（深色主题的变量优先级更高，不受影响） */
+html:not([data-theme="dark"]) {
+  --ink-3: #5d7079;
+  --ink-4: #73858d;
+}
+:root { --fs-xs: 12px; }
+
+/* 键盘操作时给出清晰的焦点环 */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* 题目右上角的 AI 讲解按钮 */
+.q-icon-btn.ai {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -.2px;
+  color: var(--brand);
+}
+.q-icon-btn.ai:hover {
+  background: var(--brand-soft-2, #eef7f9);
+  border-color: #cfe5ea;
+  color: var(--brand);
+}
+
+/* 选项：hover 与选中态稍微明确一点，但不动尺寸和布局 */
+.opt { transition: border-color .12s, background .12s, box-shadow .12s; }
+.opt:not(.locked):hover { border-color: #b9d6de; }
+html:not([data-theme="dark"]) .opt.sel { box-shadow: inset 3px 0 0 var(--brand); }
+
+/* 错题本打印：隐藏导航/按钮，只留题目与解析 */
+@media print {
+  .sh-side, .sh-scrim, .sh-toggle, .aw, .aw-fab, .dock,
+  .wb-bar, .wb-act, .wb-sum, .crumb, .btn, .p32-cmd, .nav-search {
+    display: none !important;
+  }
+  .sh-shell { display: block !important; }
+  .sh-workspace { margin-left: 0 !important; width: auto !important; }
+  body { background: #fff !important; }
+  main.page, .wrap { max-width: none !important; padding: 0 !important; }
+  .wb-item, .wb-opt, .wb-exp {
+    background: #fff !important;
+    color: #111 !important;
+    border-color: #bbb !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  a { color: inherit !important; text-decoration: none !important; }
+}

@@ -1461,7 +1461,7 @@
       '</div>' +
       '<div class="fig-stage"><img src="' + SL.esc(src) + '" alt="' + SL.esc(opt.alt || '题目图片') + '"' +
         ' loading="lazy" decoding="async" data-fig-img' +
-        ' onerror="this.outerHTML=\'<div class=imgfail>这张图来自外部网络，当前环境加载不到</div>\'"></div>' +
+        ' onerror="this.outerHTML=\'<div class=imgfail>图片加载失败（文件缺失或网络不可用）</div>\'"></div>' +
       cap +
       '</figure>';
   };
@@ -1722,6 +1722,7 @@
 
     return '<article class="q' + (isPicQ ? ' q-pic' : '') + '" data-id="' + SL.esc(q.id) + '">' +
       '<div class="q-head">' + tags.join('') + '<span class="q-head-sp"></span>' +
+      '<button class="q-icon-btn ai" data-act="ai" title="AI 讲解本题">AI</button>' +
       '<button class="q-icon-btn' + (marked ? ' on' : '') + '" data-act="mark" title="收藏 (M)">★</button>' +
       '<button class="q-icon-btn' + (noteText ? ' on' : '') + '" data-act="note" title="我的笔记">✎</button>' +
       '<button class="q-icon-btn report' + (rpt ? ' on' : '') + '" data-act="report" title="' +
@@ -2036,6 +2037,16 @@
       else if (act === 'report') openReport(q, self.bank, function () { self.render(); });
       else if (act === 'copy') SL.copyLink(self.bank, q.id);
       else if (act === 'known') self.toggle(K.known, q);
+      else if (act === 'ai') {
+        if (window.SLAI && window.SLAI.open && window.SLAI.pick) {
+          window.SLAI.open(true);
+          window.SLAI.pick();
+          var quick = document.querySelector('#aw-quick [data-q]');
+          if (quick) quick.click();
+        } else if (SL.toast) {
+          SL.toast('AI 助手还没准备好，请稍后再试');
+        }
+      }
     });
   };
 

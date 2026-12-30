@@ -40,7 +40,7 @@
 .wb-btn.go{background:var(--accent);border-color:var(--accent);color:#fff}
 </style>
 <script src="js/shell.js?v=v45"></script>
-<link rel="stylesheet" href="css/all.css?v=v45">
+<link rel="stylesheet" href="css/all.css?v=v46">
 </head>
 <body>
 <header id="nav"></header>
@@ -60,7 +60,7 @@
   <div id="list"></div>
 </main>
 
-<script src="js/site.js?v=v46"></script>
+<script src="js/site.js?v=v47"></script>
 <script>
 (function () {
   'use strict';
@@ -261,12 +261,14 @@
     h += '</select>';
     h += '<button class="wb-btn go" id="wbExport">导出练习卷（' + filtered().length + ' 题）</button>';
     h += '<button class="wb-btn" id="wbRedo">重做这 ' + filtered().length + ' 题</button>';
+    h += '<button class="wb-btn" id="wbPrint">打印错题</button>';
     var box = document.getElementById('chapterBar');
     box.innerHTML = h;
     var sel = document.getElementById('wbChapter');
     sel.onchange = function () { state.chapter = this.value; render(); };
     document.getElementById('wbExport').onclick = exportPaper;
     document.getElementById('wbRedo').onclick = redoFiltered;
+    document.getElementById('wbPrint').onclick = function () { window.print(); };
   }
 
   /** 当前筛选后的题 */
