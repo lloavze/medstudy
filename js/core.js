@@ -1516,6 +1516,14 @@
     return q.type || 'mcq';
   };
 
+  /** 是否选择题：单选/多选/判断题/识图选择题都算；填空、简答不算 */
+  SL.isChoiceQuestion = function (q) {
+    if (!q) return false;
+    if (q.type === 'cloze' || q.type === 'short') return false;
+    if (Array.isArray(q.options) && q.options.length >= 2) return true;
+    return q.type === 'mcq' || q.type === 'multi' || q.type === 'judge' || q.type === 'image-quiz';
+  };
+
   SL.qImgs = function (q, state) {
     const mode = SL.picMode(q);
     if (mode === 'none') return '';
@@ -1814,6 +1822,13 @@
         return x == null || y == null ? 0 : x - y;
       });
     }
+    // 固定顺序：先做选择题（单选/多选/判断/识图），再做剩下的（填空/简答等）
+    // 两组内部保留上面的顺序（乱序 / 顺序 / ids 优先级）
+    const choiceList = [], restList = [];
+    this.list.forEach(function (q) {
+      (SL.isChoiceQuestion(q) ? choiceList : restList).push(q);
+    });
+    if (choiceList.length && restList.length) this.list = choiceList.concat(restList);
     return this.list;
   };
 
