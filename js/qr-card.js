@@ -65,7 +65,7 @@
     if (typeof qrcode !== 'undefined') return Promise.resolve(true);
     return new Promise(function (resolve) {
       const s = document.createElement('script');
-      s.src = 'js/vendor/qrcode.js?v=v44';
+      s.src = 'js/vendor/qrcode.js?v=v45';
       s.async = true;
       s.onload = function () { resolve(true); };
       s.onerror = function () { resolve(false); };
