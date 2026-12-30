@@ -2,6 +2,9 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; font-src 'self' data:; media-src 'self' data: blob:; frame-src 'self' data: blob:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<script>if (window.top !== window.self) { try { window.top.location = window.location; } catch (e) { document.documentElement.style.display = 'none'; } }</script>
 <script id="md-fresh-v48">
 /* 桌面入口专用：首次打开时清掉旧 Service Worker 缓存并自动刷新一次，确保所有页面都显示最新版 */
 (function () {
