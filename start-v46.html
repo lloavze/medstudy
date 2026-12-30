@@ -2,6 +2,30 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<script id="md-fresh-v46">
+/* 桌面入口专用：首次打开时清掉旧 Service Worker 缓存并自动刷新一次，确保所有页面都显示 v46 */
+(function () {
+  try {
+    if (!navigator.serviceWorker || !window.caches) return;
+    if (localStorage.getItem('md_fresh_v46')) return;
+    var jobs = [];
+    if (navigator.serviceWorker.getRegistrations) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.map(function (r) { return r.unregister(); }));
+      }));
+    }
+    jobs.push(caches.keys().then(function (ks) {
+      return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+    }));
+    Promise.all(jobs).then(function () {
+      localStorage.setItem('md_fresh_v46', '1');
+      location.reload();
+    }).catch(function () {
+      localStorage.setItem('md_fresh_v46', '1');
+    });
+  } catch (e) {}
+})();
+</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>医学学习站</title>
 <link rel="icon" href="favicon.ico" sizes="any">
