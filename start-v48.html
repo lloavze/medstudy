@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<script id="md-fresh-v48">
+/* 桌面入口专用：首次打开时清掉旧 Service Worker 缓存并自动刷新一次，确保所有页面都显示最新版 */
+(function () {
+  try {
+    if (!navigator.serviceWorker || !window.caches) return;
+    if (localStorage.getItem('md_fresh_v48')) return;
+    var jobs = [];
+    if (navigator.serviceWorker.getRegistrations) {
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.map(function (r) { return r.unregister(); }));
+      }));
+    }
+    jobs.push(caches.keys().then(function (ks) {
+      return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+    }));
+    Promise.all(jobs).then(function () {
+      localStorage.setItem('md_fresh_v48', '1');
+      location.reload();
+    }).catch(function () {
+      localStorage.setItem('md_fresh_v48', '1');
+    });
+  } catch (e) {}
+})();
+</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>医学学习站</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0d5a68">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<script src="js/shell.js?v=v45"></script>
+<link rel="stylesheet" href="css/all.css?v=v46">
+</head>
+<body data-page="home">
+<header id="nav"></header>
+
+<main class="wrap page">
+  <div id="boot"><div class="skel" style="height:170px;margin-bottom:14px"></div>
+    <div class="skel" style="height:86px;margin-bottom:14px"></div>
+    <div class="skel" style="height:220px"></div></div>
+</main>
+
+<script src="js/site.js?v=v48"></script>
+<script>
+/* ==================================================================
+   首页 = 检验报告单
+   ==================================================================
+   这一页的形状不是「设计」，是任务推出来的：
+
+     医学生打开这个站，真实要回答的只有两个问题：
+       ① 我上次停在哪，接着做
+       ② 我错过的题在哪，回去做
+     第三个问题「还有哪些科目」一个学期只问一次，所以它降级成
+     一张读表放在下面，而不是占满第一屏。
+
+   为什么是「读表」而不是卡片：
+     卡片能容纳的东西太少 —— 一个图标、一个名字、一条进度。真正
+     要比较的信息（哪科题多、哪科错题多、哪科正确率低）在卡片里
+     永远是散落的，眼睛无法竖向扫描。表格天然支持比较。
+
+   0% 一律不渲染：没碰过的科目那一行只写「8 章 · 1154 题」，
+   不画进度条、不写「待刷」。这是工具，不是打卡。
+   ================================================================== */
+(function () {
+  'use strict';
+  SL.mountNav('home');
+  const boot = document.getElementById('boot');
+  const main = document.querySelector('main');
+
+  function esc(s) { return SL.esc(s); }
+  function pct(done, total) { return total ? Math.round(done * 100 / total) : 0; }
+
+  function arrow(sz) {
+    const s = sz || 11;
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" ' +
+      'stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" ' +
+      'aria-hidden="true" style="flex:none"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>';
+  }
+
+  /* ---------- 报告头 ---------- */
+  function masthead() {
+    const d = new Date();
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    const date = d.getFullYear() + '.' + pad(d.getMonth() + 1) + '.' + pad(d.getDate());
+    return '<div class="p32-masthead">' +
+      '<span class="id">MED·STUDY</span>' +
+      '<span>学习记录单</span>' +
+      '<span class="sep"></span>' +
+      '<span class="date">' + date + '</span>' +
+      '</div>';
+  }
+
+  /* ---------- 两条入口：继续 / 错题 ---------- */
+  function entryCards(idx, last) {
+    const S3 = window.SL.store3;
+    let stat = null;
+    try { stat = S3 ? S3.stat() : null; } catch (e) {}
+
+    /* ① 继续上次 */
+    let cont;
+    if (last && last.slug) {
+      const s = idx.subjects.find(function (x) { return x.slug === last.slug; });
+      const st = s ? SL.store.stats(s.slug, s.count) : { done: 0 };
+      const p = s ? pct(st.done, s.count) : 0;
+      cont = '<a class="p32-item" href="' + esc(last.href) + '">' +
+        '<div class="p32-label">上次位置</div>' +
+        '<p class="p32-value">' + esc(s ? s.name : (last.title || '未记录')) + '</p>' +
+        '<p class="p32-sub">' + (last.chapter
+          ? '「' + esc(last.chapter) + '」'
+          : '从上次停下的地方接着做') + '</p>' +
+        '<span class="p32-act">继续' + arrow() + '</span>' +
+        (st.done ? '<div class="p32-meter"><span class="track"><i style="width:' + p + '%"></i></span>' +
+          '<span>' + st.done + '/' + s.count + '</span></div>' : '') +
+        '</a>';
+    } else {
+      const first = idx.subjects[0];
+      cont = '<a class="p32-item" href="subject.html?slug=' + encodeURIComponent(first.slug) + '">' +
+        '<div class="p32-label">开始</div>' +
+        '<p class="p32-value">' + esc(first.name) + '</p>' +
+        '<p class="p32-note">还没有作答记录。题库按科目与章节整理，' +
+        '真题排在每一科最前。挑一科进去，做到哪算哪，下次回来会接着这里。</p>' +
+        '<span class="p32-act">打开' + arrow() + '</span>' +
+        '</a>';
+    }
+
+    /* ② 错题 */
+    const wrongN = stat ? stat.wrong : 0;
+    const dueN = stat ? stat.due : 0;
+    let rev;
+    if (wrongN) {
+      rev = '<a class="p32-item is-review" href="wrong.html">' +
+        '<div class="p32-label">待回炉</div>' +
+        '<p class="p32-value is-num">' + wrongN + '<span class="unit">道</span></p>' +
+        '<p class="p32-sub">' + (dueN
+          ? dueN + ' 道已到复习期，其余按错误次数排'
+          : '按错误次数从多到少排') + '</p>' +
+        '<span class="p32-act">去重做' + arrow() + '</span>' +
+        '</a>';
+    } else {
+      rev = '<a class="p32-item is-review" href="wrong.html">' +
+        '<div class="p32-label">待回炉</div>' +
+        '<p class="p32-value is-num">0<span class="unit">道</span></p>' +
+        '<p class="p32-note">做错的题会自动收进来；标为熟悉后移出，不会再出现在这里。</p>' +
+        '<span class="p32-act">看看错题本' + arrow() + '</span>' +
+        '</a>';
+    }
+
+    return '<div class="p32-cmd">' + cont + rev + '</div>';
+  }
+
+  /* ---------- 科目读表 ----------
+     渲染全部交给 js/p32-table.js（与题库页共用同一份实现）。
+     同一个数据在首页和题库页必须长得一样，否则两页之间切换会有
+     「换了站」的错觉。这里只负责分组和元信息。 */
+  function sections(idx) {
+    var groups = {};
+    var order = [];
+    idx.subjects.forEach(function (s) {
+      if (!groups[s.group]) { groups[s.group] = []; order.push(s.group); }
+      groups[s.group].push(s);
+    });
+
+    var html = '';
+    order.forEach(function (gname) {
+      var list = groups[gname];
+      var n = list.reduce(function (a, x) { return a + x.count; }, 0);
+      var rows = SL.p32.rowsFromSubjects(list, 'default');
+      html += SL.p32.section(gname, list.length + ' 项 / ' + SL.fmt(n) + ' 题',
+        rows, { more: 'bank.html' });
+    });
+    return html;
+  }
+
+  async function run() {
+    try {
+      const idx = await SL.index();
+      const last = SL.store.last();
+      const S3 = window.SL.store3;
+      if (S3) { try { S3.autoBackupOnce(); S3.migrateFromLegacy(null); } catch (e) {} }
+
+      boot.remove();
+      // 底部留出安全间距，避免最后一行贴着视口底
+      main.insertAdjacentHTML('beforeend',
+        masthead() + entryCards(idx, last) + sections(idx) + '<div style="height:40px"></div>');
+    } catch (e) {
+      boot.innerHTML = SL.fail(e);
+    }
+  }
+
+  run();
+})();
+</script>
+<script>
+// 注册 Service Worker：手机「添加到主屏幕」后可离线用
+if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function (/* 忽略 */) {});
+  });
+}
+</script>
+</body>
+</html>

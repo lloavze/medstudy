@@ -119,19 +119,24 @@
   /* ---------------- 上下文拼装 ---------------- */
   function buildContext(ctx, cites) {
     var L = [];
-    if (ctx && ctx.stem) {
-      L.push('【当前题目】' + ctx.stem);
-      if (ctx.options && ctx.options.length) {
-        L.push('选项：' + ctx.options.map(function (o) {
-          return (o.key || '') + '．' + (o.text || '');
-        }).join('　'));
+    if (typeof ctx === 'string') {
+      // 学习助手传的是已经整理好的题目上下文文本（题干/选项/答案/解析）
+      if (ctx.trim()) L.push('【当前题目】\n' + ctx.trim());
+    } else if (ctx) {
+      if (ctx.stem) {
+        L.push('【当前题目】' + ctx.stem);
+        if (ctx.options && ctx.options.length) {
+          L.push('选项：' + ctx.options.map(function (o) {
+            return (o.key || '') + '．' + (o.text || '');
+          }).join('　'));
+        }
+        if (ctx.answer && ctx.answer.length) L.push('正确答案：' + ctx.answer.join(''));
+        if (ctx.explain) L.push('原题解析：' + ctx.explain);
       }
-      if (ctx.answer && ctx.answer.length) L.push('正确答案：' + ctx.answer.join(''));
-      if (ctx.explain) L.push('原题解析：' + ctx.explain);
-    }
-    if (ctx && ctx.bookText) {
-      L.push('【正在读的教材页】《' + (ctx.bookName || '') + '》第 ' +
-        (ctx.page || '?') + ' 页\n' + String(ctx.bookText).slice(0, 1500));
+      if (ctx.bookText) {
+        L.push('【正在读的教材页】《' + (ctx.bookName || '') + '》第 ' +
+          (ctx.page || '?') + ' 页\n' + String(ctx.bookText).slice(0, 1500));
+      }
     }
     if (cites && cites.length) L.push('【教材检索到的位置】\n' + cites.join('\n'));
     return L.join('\n\n');
