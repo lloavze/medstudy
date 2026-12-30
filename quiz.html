@@ -603,7 +603,9 @@
       //  · 有筛选（kind/state/kw）→ 需要在全部题目里筛，只能全部分片都拉
       let questions = data.questions || [];
       const chapters = data.chapters || [];
-      const NEED_ALL = !!(KIND || STATE || KW);
+      // 指定 ids / wrongIds（今日复习、错题重做）时，题目可能来自任意章节，
+      // 必须把全部分片都加载出来；否则只会加载第一章，其他章节的题会被过滤掉。
+      const NEED_ALL = !!(KIND || STATE || KW || WRONG_IDS || IDS);
       if (!questions.length && chapters.length) {
         LOADER = await SL.lazySubject(realSlug);
         if (CH) {
