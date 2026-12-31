@@ -72,8 +72,8 @@
 .aw-mode select{font-size:12px;padding:3px 7px;border-radius:6px;border:1px solid var(--border,#dbe5f3);max-width:130px}
 .aw-mode .sp{flex:1}
 .aw-mode .ctx{font-size:11.5px;color:var(--brand,#0d5a68);background:#f0f6ff;border:1px solid #cfe0f7;
-  border-radius:20px;padding:2px 9px;display:none;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.aw-mode .ctx.on{display:block}
+  border-radius:20px;padding:2px 9px;display:none;max-width:180px;align-items:center;gap:3px;cursor:pointer}
+.aw-mode .ctx.on{display:inline-flex}
 
 .aw-b{flex:1;overflow-y:auto;padding:12px 13px;display:flex;flex-direction:column;gap:10px;background:#fbfcfe}
 .aw-msg{max-width:92%;padding:8px 11px;border-radius:10px;font-size:13.5px;line-height:1.68;white-space:pre-wrap;word-break:break-word}
@@ -331,7 +331,7 @@
 
     el.ctx.classList.toggle('on', !!state.ctx);
     if (state.ctx) {
-      el.ctx.innerHTML = esc('引用：' + (state.ctx.name || state.ctx.stem || state.ctx.id).slice(0, 14)) + ' <b aria-hidden="true">×</b>';
+      el.ctx.innerHTML = '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:118px">' + esc('引用：' + (state.ctx.name || state.ctx.stem || state.ctx.id).slice(0, 14)) + '</span><b style="flex:0 0 auto;font-weight:700;font-size:13px;line-height:1">✕</b>';
       el.ctx.title = '点击清除引用 · ' + (state.ctx.stem || '');
     }
     el.quick.querySelectorAll('[data-aw="clearctx"]').forEach(function (b) {
@@ -384,7 +384,7 @@
       analyses: q.analyses || [], explain: q.explain || '', summary: q.summary || '',
       chapter: q.chapter || '', answerText: q.answerText || ''
     };
-    sysMsg('已引用题目 ' + q.id + (q.name ? '（' + q.name + '）' : ''));
+    sysMsg('已引用题目 ' + q.id + (q.name ? '（' + q.name + '）' : '') + ' · 点引用标签上的 ✕ 或「清除引用」可取消');
     refreshUI();
   }
 
