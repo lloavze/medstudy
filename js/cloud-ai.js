@@ -242,10 +242,38 @@
           messages: msgs,
           model: pickModel(),
           temperature: 0.3,
+          stream: true,
           max_tokens: 1200
         }),
         signal: reqCtrl.signal
       });
+      var ct = (r.headers.get('content-type') || '');
+      if (r.ok && ct.indexOf('text/event-stream') >= 0 && r.body && r.body.getReader) {
+        var reader = r.body.getReader();
+        var dec = new TextDecoder();
+        var buf = '', acc = '';
+        for (;;) {
+          var step = await reader.read();
+          if (step.done) break;
+          buf += dec.decode(step.value, { stream: true });
+          var parts = buf.split('\n');
+          buf = parts.pop();
+          for (var i = 0; i < parts.length; i++) {
+            var line = parts[i].trim();
+            if (!line || line.indexOf('data:') !== 0) continue;
+            var pl = line.slice(5).trim();
+            if (pl === '[DONE]') continue;
+            var dj = null;
+            try { dj = JSON.parse(pl); } catch (e) { continue; }
+            var ch = dj.choices && dj.choices[0];
+            var piece = ch && (ch.delta ? ch.delta.content : (ch.message && ch.message.content));
+            if (piece) { acc += piece; if (onDelta) onDelta(piece, acc); }
+          }
+        }
+        if (!acc.trim()) throw new Error('模型没有返回内容');
+        quotaUse();
+        return acc;
+      }
       var text = await r.text();
       var data = null;
       try { data = JSON.parse(text); } catch (e) {}
