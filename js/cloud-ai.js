@@ -5,8 +5,8 @@
    通道：Cloudflare Pages Functions 代理（medstudy-ai-pages.pages.dev）
      · 代理跑在 Cloudflare 上，Cloudflare Workers AI 的 key 存在服务端（Pages Function 源码里），
        前端代码里没有任何 Key —— 不是明码 Key，也不怕 F12。
-     · 默认模型：@cf/qwen/qwen3.8-27b（2026-12 实测：医学问答质量好、约 2~3 秒出结果）
-     · 代理返回空/失败会自动换备用模型（llama-3.3-70b / mistral-small / gemma-sea-lion）。
+     · 默认模型：@cf/meta/llama-3.3-70b-instruct-fp8-fast（2026-12-31 实测：讲解题约 4 秒；qwen3.8-27b 质量好但约 8~9 秒，可在 AI 小窗的模型下拉里切回）
+     · 代理返回空/失败会自动换备用模型（mistral-small / gemma-sea-lion / gemma-4）。
      · 用户仍可在「设置 → AI 问答」填自己的 OpenAI 兼容 Key（BYOK），BYOK 优先。
 
    回退顺序：用户自带 Key → Cloudflare 代理 → 本地教材检索（kbsearch）
@@ -18,9 +18,11 @@
   var GATEWAY = {
     url: 'https://medstudy-ai-pages.pages.dev',
     models: [
-      '@cf/qwen/qwen3.8-27b',
       '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct'
+      '@cf/qwen/qwen3.8-27b',
+      '@cf/mistralai/mistral-small-3.1-24b-instruct',
+      '@cf/aisingapore/gemma-sea-lion-v4-27b-it',
+      '@cf/google/gemma-4-26b-a4b-it'
     ],
     // 只在浏览器本地记一个每日次数上限，挡手滑/刷屏；真正的额度由 Cloudflare 账号控制。
     dailyFree: 500,
@@ -35,6 +37,7 @@
   var KEY_STORE = 'sl:ai:byok';
   var QUOTA_STORE = 'sl:ai:quota';
   var GAP_STORE = 'sl:ai:lastAsk';
+  var MODEL_STORE = 'sl:ai:model';
 
   var BYOK = [
     { id: 'siliconflow', name: '硅基流动', base: 'https://api.siliconflow.cn/v1',
@@ -104,6 +107,20 @@
       localStorage.setItem(QUOTA_STORE, JSON.stringify(q));
     } catch (e) {}
     return q.used;
+  }
+
+  function pickModel() {
+    try {
+      var m = localStorage.getItem(MODEL_STORE);
+      if (m && GATEWAY.models.indexOf(m) >= 0) return m;
+    } catch (e) {}
+    return GATEWAY.models[0];
+  }
+  function setModel(m) {
+    try {
+      if (m && GATEWAY.models.indexOf(m) >= 0) localStorage.setItem(MODEL_STORE, m);
+    } catch (e) {}
+    return pickModel();
   }
 
   function markAskStart() {
@@ -223,7 +240,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: msgs,
-          model: GATEWAY.models[0],
+          model: pickModel(),
           temperature: 0.3,
           max_tokens: 1200
         }),
@@ -295,6 +312,8 @@
     usingBYOK: byokReady,
     quotaLeft: quotaLeft,
     ask: ask,
+    model: pickModel,
+    setModel: setModel,
     config: readCfg,
     save: writeCfg,
     clear: function () { writeCfg(null); },

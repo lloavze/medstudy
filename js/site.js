@@ -4182,9 +4182,11 @@
   var GATEWAY = {
     url: 'https://medstudy-ai-pages.pages.dev',
     models: [
-      '@cf/qwen/qwen3.8-27b',
       '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-      '@cf/mistralai/mistral-small-3.1-24b-instruct'
+      '@cf/qwen/qwen3.8-27b',
+      '@cf/mistralai/mistral-small-3.1-24b-instruct',
+      '@cf/aisingapore/gemma-sea-lion-v4-27b-it',
+      '@cf/google/gemma-4-26b-a4b-it'
     ],
     // 只在浏览器本地记一个每日次数上限，挡手滑/刷屏；真正的额度由 Cloudflare 账号控制。
     dailyFree: 500,
@@ -4268,6 +4270,20 @@
       localStorage.setItem(QUOTA_STORE, JSON.stringify(q));
     } catch (e) {}
     return q.used;
+  }
+
+    function pickModel() {
+    try {
+      var m = localStorage.getItem('sl:ai:model');
+      if (m && GATEWAY.models.indexOf(m) >= 0) return m;
+    } catch (e) {}
+    return GATEWAY.models[0];
+  }
+  function setModel(m) {
+    try {
+      if (m && GATEWAY.models.indexOf(m) >= 0) localStorage.setItem('sl:ai:model', m);
+    } catch (e) {}
+    return pickModel();
   }
 
   function markAskStart() {
@@ -4387,7 +4403,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: msgs,
-          model: GATEWAY.models[0],
+          model: pickModel(),
           temperature: 0.3,
           max_tokens: 1200
         }),
@@ -4459,6 +4475,8 @@
     usingBYOK: byokReady,
     quotaLeft: quotaLeft,
     ask: ask,
+    model: pickModel,
+    setModel: setModel,
     config: readCfg,
     save: writeCfg,
     clear: function () { writeCfg(null); },
@@ -5523,8 +5541,22 @@
     });
 
     // 模型下拉
-    if (h.cloud) {
-      el.model.style.display = 'none';
+    if (h.cloud && window.CloudAI && CloudAI.models) {
+      const ids = CloudAI.models();
+      const cur = CloudAI.model ? CloudAI.model() : ids[0];
+      const label = function (m) {
+        if (/llama-3.3/.test(m)) return 'Llama-3.3-70B · 快速（默认）';
+        if (/qwen3\.8/.test(m)) return 'Qwen3.8-27B · 详细（较慢）';
+        if (/mistral/.test(m)) return 'Mistral-Small · 快速';
+        if (/sea-lion/.test(m)) return 'Gemma-Sea-Lion · 快速';
+        if (/gemma-4/.test(m)) return 'Gemma-4-26B · 较慢';
+        return m;
+      };
+      el.model.style.display = '';
+      el.model.innerHTML = ids.map(function (m) {
+        return '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(label(m)) + '</option>';
+      }).join('');
+      el.model.title = '云端模型（切换后立即生效并记住）';
     } else if (h.models.length) {
       el.model.style.display = '';
       el.model.innerHTML = h.models.map(function (m) {
@@ -5850,7 +5882,8 @@
 
     el.model.addEventListener('change', function () {
       state.model = el.model.value;
-      localStorage.setItem(MODEL_KEY, state.model);
+      if (state.health.cloud && window.CloudAI && CloudAI.setModel) CloudAI.setModel(el.model.value);
+      else localStorage.setItem(MODEL_KEY, state.model);
       refreshUI();
     });
 

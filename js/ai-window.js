@@ -280,8 +280,22 @@
     });
 
     // 模型下拉
-    if (h.cloud) {
-      el.model.style.display = 'none';
+    if (h.cloud && window.CloudAI && CloudAI.models) {
+      const ids = CloudAI.models();
+      const cur = CloudAI.model ? CloudAI.model() : ids[0];
+      const label = function (m) {
+        if (/llama-3.3/.test(m)) return 'Llama-3.3-70B · 快速（默认）';
+        if (/qwen3\.8/.test(m)) return 'Qwen3.8-27B · 详细（较慢）';
+        if (/mistral/.test(m)) return 'Mistral-Small · 快速';
+        if (/sea-lion/.test(m)) return 'Gemma-Sea-Lion · 快速';
+        if (/gemma-4/.test(m)) return 'Gemma-4-26B · 较慢';
+        return m;
+      };
+      el.model.style.display = '';
+      el.model.innerHTML = ids.map(function (m) {
+        return '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(label(m)) + '</option>';
+      }).join('');
+      el.model.title = '云端模型（切换后立即生效并记住）';
     } else if (h.models.length) {
       el.model.style.display = '';
       el.model.innerHTML = h.models.map(function (m) {
@@ -607,7 +621,8 @@
 
     el.model.addEventListener('change', function () {
       state.model = el.model.value;
-      localStorage.setItem(MODEL_KEY, state.model);
+      if (state.health.cloud && window.CloudAI && CloudAI.setModel) CloudAI.setModel(el.model.value);
+      else localStorage.setItem(MODEL_KEY, state.model);
       refreshUI();
     });
 
