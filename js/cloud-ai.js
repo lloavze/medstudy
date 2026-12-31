@@ -64,7 +64,8 @@
     '2. 尽量贴合人卫版教材（第 9/10 版）的表述和术语。',
     '3. 不确定的内容明确说「教材未明确」，不要编造数值。',
     '4. 若给了教材原文片段，优先依据片段回答，并指出出自哪本书哪一页。',
-    '5. 不给具体用药剂量这类高风险建议，提醒以教材和临床指南为准。'
+    '5. 不给具体用药剂量这类高风险建议，提醒以教材和临床指南为准。',
+    '6. 只回答用户当前的问题；「参考资料」只是辅助，用户问别的就按用户的问题答，不要复述资料里的题目。'
   ].join('\n');
 
   /* ---------------- 配置读写 ---------------- */
@@ -162,8 +163,12 @@
   function buildMessages(q, ctx, cites) {
     var msgs = [{ role: 'system', content: SYSTEM }];
     var c = buildContext(ctx, cites);
-    if (c) msgs.push({ role: 'user', content: '参考资料：\n' + c });
-    msgs.push({ role: 'user', content: q });
+    if (c) {
+      msgs.push({ role: 'user', content: '以下是参考资料（只在和我的问题相关时参考，无关请忽略）：\n' + c });
+      msgs.push({ role: 'user', content: '我的问题：' + q + '\n（请直接回答我的问题；若与上面的资料题无关，不要回答资料里的题目，也不要复述资料）' });
+    } else {
+      msgs.push({ role: 'user', content: q });
+    }
     return msgs;
   }
 

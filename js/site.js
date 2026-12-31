@@ -4227,7 +4227,8 @@
     '2. 尽量贴合人卫版教材（第 9/10 版）的表述和术语。',
     '3. 不确定的内容明确说「教材未明确」，不要编造数值。',
     '4. 若给了教材原文片段，优先依据片段回答，并指出出自哪本书哪一页。',
-    '5. 不给具体用药剂量这类高风险建议，提醒以教材和临床指南为准。'
+    '5. 不给具体用药剂量这类高风险建议，提醒以教材和临床指南为准。',
+    '6. 只回答用户当前的问题；「参考资料」只是辅助，用户问别的就按用户的问题答，不要复述资料里的题目。'
   ].join('\n');
 
   /* ---------------- 配置读写 ---------------- */
@@ -4325,8 +4326,12 @@
   function buildMessages(q, ctx, cites) {
     var msgs = [{ role: 'system', content: SYSTEM }];
     var c = buildContext(ctx, cites);
-    if (c) msgs.push({ role: 'user', content: '参考资料：\n' + c });
-    msgs.push({ role: 'user', content: q });
+    if (c) {
+      msgs.push({ role: 'user', content: '以下是参考资料（只在和我的问题相关时参考，无关请忽略）：\n' + c });
+      msgs.push({ role: 'user', content: '我的问题：' + q + '\n（请直接回答我的问题；若与上面的资料题无关，不要回答资料里的题目，也不要复述资料）' });
+    } else {
+      msgs.push({ role: 'user', content: q });
+    }
     return msgs;
   }
 
@@ -5459,6 +5464,7 @@
   <button data-q="这个考点最容易记反的地方是什么？怎么记不会错？">易错在哪</button>
   <button data-q="这道题涉及的结构怎么鉴别？列出关键鉴别点">鉴别要点</button>
   <button data-aw="pick">引用题目</button>
+  <button data-aw="clearctx">清除引用</button>
 </div>
 <div class="aw-q">
   <input id="aw-in" placeholder="问点什么…" autocomplete="off">
@@ -5619,9 +5625,12 @@
 
     el.ctx.classList.toggle('on', !!state.ctx);
     if (state.ctx) {
-      el.ctx.textContent = '引用：' + (state.ctx.name || state.ctx.stem || state.ctx.id).slice(0, 14);
-      el.ctx.title = state.ctx.stem || '';
+      el.ctx.innerHTML = esc('引用：' + (state.ctx.name || state.ctx.stem || state.ctx.id).slice(0, 14)) + ' <b aria-hidden="true">×</b>';
+      el.ctx.title = '点击清除引用 · ' + (state.ctx.stem || '');
     }
+    el.quick.querySelectorAll('[data-aw="clearctx"]').forEach(function (b) {
+      b.style.display = state.ctx ? '' : 'none';
+    });
   }
 
   /* ---------- 消息 ---------- */
@@ -5642,6 +5651,13 @@
   }
 
   /* ---------- 引用当前题目 ---------- */
+  function clearCtx() {
+    if (!state.ctx) return;
+    state.ctx = null;
+    refreshUI();
+    sysMsg('已清除引用，现在可以直接问其他问题了。');
+  }
+
   function pickQuestion() {
     const cands = Array.from(document.querySelectorAll('.q'));
     if (!cands.length) { sysMsg('本页没有可引用的题目'); return; }
@@ -5884,6 +5900,7 @@
   /* ---------- 事件 ---------- */
   function bind() {
     el.fab.addEventListener('click', function () { toggle(true); });
+    el.ctx.addEventListener('click', function () { clearCtx(); });
 
     el.w.addEventListener('click', function (e) {
       const b = e.target.closest('[data-aw]');
@@ -5898,6 +5915,7 @@
         el.w.classList.toggle('max', state.maximized);
         if (!state.maximized) applyGeom();
       } else if (a === 'pick') { pickQuestion(); }
+      else if (a === 'clearctx') { clearCtx(); }
     });
 
     el.seg.addEventListener('click', function (e) {

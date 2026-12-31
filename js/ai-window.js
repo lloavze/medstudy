@@ -170,6 +170,7 @@
   <button data-q="这个考点最容易记反的地方是什么？怎么记不会错？">易错在哪</button>
   <button data-q="这道题涉及的结构怎么鉴别？列出关键鉴别点">鉴别要点</button>
   <button data-aw="pick">引用题目</button>
+  <button data-aw="clearctx">清除引用</button>
 </div>
 <div class="aw-q">
   <input id="aw-in" placeholder="问点什么…" autocomplete="off">
@@ -330,9 +331,12 @@
 
     el.ctx.classList.toggle('on', !!state.ctx);
     if (state.ctx) {
-      el.ctx.textContent = '引用：' + (state.ctx.name || state.ctx.stem || state.ctx.id).slice(0, 14);
-      el.ctx.title = state.ctx.stem || '';
+      el.ctx.innerHTML = esc('引用：' + (state.ctx.name || state.ctx.stem || state.ctx.id).slice(0, 14)) + ' <b aria-hidden="true">×</b>';
+      el.ctx.title = '点击清除引用 · ' + (state.ctx.stem || '');
     }
+    el.quick.querySelectorAll('[data-aw="clearctx"]').forEach(function (b) {
+      b.style.display = state.ctx ? '' : 'none';
+    });
   }
 
   /* ---------- 消息 ---------- */
@@ -353,6 +357,13 @@
   }
 
   /* ---------- 引用当前题目 ---------- */
+  function clearCtx() {
+    if (!state.ctx) return;
+    state.ctx = null;
+    refreshUI();
+    sysMsg('已清除引用，现在可以直接问其他问题了。');
+  }
+
   function pickQuestion() {
     const cands = Array.from(document.querySelectorAll('.q'));
     if (!cands.length) { sysMsg('本页没有可引用的题目'); return; }
@@ -595,6 +606,7 @@
   /* ---------- 事件 ---------- */
   function bind() {
     el.fab.addEventListener('click', function () { toggle(true); });
+    el.ctx.addEventListener('click', function () { clearCtx(); });
 
     el.w.addEventListener('click', function (e) {
       const b = e.target.closest('[data-aw]');
@@ -609,6 +621,7 @@
         el.w.classList.toggle('max', state.maximized);
         if (!state.maximized) applyGeom();
       } else if (a === 'pick') { pickQuestion(); }
+      else if (a === 'clearctx') { clearCtx(); }
     });
 
     el.seg.addEventListener('click', function (e) {
