@@ -1815,9 +1815,27 @@
         return String(a.id) < String(b.id) ? -1 : 1;
       });
     } else {
+      // 乱序：同一题库用同一个持久化种子算出稳定排名——刷新 / 重新打开都不再重新洗牌。
+      // 以前每次页面加载都重新 Math.random()，刷新后顺序全变，做过的题又会重复出现。
       if (!this._shuf) this._shuf = {};
       const sh = this._shuf;
-      this.list.forEach(function (q) { if (sh[q.id] == null) sh[q.id] = Math.random(); });
+      let seed = 0;
+      try { seed = Number(localStorage.getItem('sl:shuf:' + this.bank)) || 0; } catch (e) {}
+      if (!seed) {
+        seed = (Math.floor(Math.random() * 0xfffffff0) + 16) >>> 0;
+        try { localStorage.setItem('sl:shuf:' + this.bank, String(seed)); } catch (e) {}
+      }
+      const rank = function (id) {
+        // FNV-1a 32 位：同一个 (seed, id) 永远得到同一个 [0,1) 数
+        let h = (2166136261 ^ seed) >>> 0;
+        const s = String(id);
+        for (let i = 0; i < s.length; i++) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 16777619);
+        }
+        return (h >>> 0) / 4294967296;
+      };
+      this.list.forEach(function (q) { if (sh[q.id] == null) sh[q.id] = rank(q.id); });
       this.list.sort(function (a, b) {
         const x = sh[a.id], y = sh[b.id];
         return x == null || y == null ? 0 : x - y;
