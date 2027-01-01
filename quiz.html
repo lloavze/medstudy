@@ -27,6 +27,7 @@
       </div>
       <span class="exam-clock" id="examClock" hidden>剩余 <b data-exam-clock>--:--</b></span>
       <button class="btn sm sheet-toggle" id="btnSheet">答题卡 <span id="sheetStat"></span></button>
+      <button class="btn sm" id="btnTodo" title="切换：只看未做 / 全部题目">只看未做</button>
       <span class="quiz-idx"><b id="idxNow">1</b> / <span id="idxAll">1</span></span>
     </div>
     <div class="quiz-progress"><i id="progBar" style="width:0%"></i></div>
@@ -124,7 +125,13 @@
     const bits = [];
     if (CH) bits.push(CH);
     if (SRC) bits.push('仅看指定来源');
-    if (STATE) bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[STATE] || '');
+    const stNow = quiz.filter.state;
+    if (stNow) bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[stNow] || '');
+    const tbTodo = $('btnTodo');
+    if (tbTodo) {
+      tbTodo.classList.toggle('on', stNow === 'todo');
+      tbTodo.textContent = stNow === 'todo' ? '只看未做 ✓' : '只看未做';
+    }
     $('whereS').textContent = bits.filter(Boolean).join(' · ') || '全部章节';
     $('idxNow').textContent = idx + 1;
     $('idxAll').textContent = quiz.list.length;
@@ -677,6 +684,8 @@
       // 题干残缺的题默认不出现；?broken=1 时才看
       quiz.filter.broken = (SL.qs('broken', '') === '1');
       quiz.filter.kind = KIND;   // 图片形态筛选：大体/镜下/配对/四图
+      // 「只看未做 / 全部」切换按钮：默认视图或已带 todo 筛选时可用；指定题单/考试/其它状态筛选不显示
+      if (IS_EXAM || IDS || WRONG_IDS || (STATE && STATE !== 'todo')) $('btnTodo').style.display = 'none';
       if (WRONG_IDS) quiz.filter.ids = WRONG_IDS.split(',').filter(Boolean);
       if (IDS) quiz.filter.ids = IDS.split(',').filter(Boolean);
       quiz.apply();
@@ -764,6 +773,24 @@
       });
       $('btnSheet').addEventListener('click', function () {
         $('sheet').classList.toggle('open');
+      });
+      // 只看未做 / 全部 一键切换（同时改地址栏 state，刷新后保持）
+      $('btnTodo').addEventListener('click', function () {
+        const next = quiz.filter.state === 'todo' ? '' : 'todo';
+        const curId = curQ() ? curQ().id : '';
+        quiz.filter.state = next;
+        quiz.apply();
+        const ni = curId ? quiz.list.findIndex(function (q) { return q.id === curId; }) : -1;
+        idx = ni >= 0 ? ni : 0;
+        quiz.page = idx;
+        try {
+          const u = new URL(location.href);
+          if (next) u.searchParams.set('state', next); else u.searchParams.delete('state');
+          history.replaceState(null, '', u.href);
+        } catch (e) {}
+        head();
+        sheet();
+        draw();
       });
       $('sheetGrid').addEventListener('click', function (e) {
         const c = e.target.closest('.sheet-cell');

@@ -70,7 +70,7 @@
   SL.mountNav('wrong');
 
   var ANS_KEY = 'sl:ans';
-  var state = { items: [], filter: 'all', chapter: '', loading: true };
+  var state = { items: [], filter: 'all', chapter: '', loading: true, sort: 'times' };
 
   function readAns() {
     try { return JSON.parse(localStorage.getItem(ANS_KEY) || '{}'); }
@@ -262,6 +262,12 @@
            '>' + esc(c) + '（' + byCh[c] + '）</option>';
     });
     h += '</select>';
+    // 排序：默认按错误次数（顽固错题先啃），可切回按最近错误时间
+    var sortNow = state.sort || 'times';
+    h += '<select class="wb-sel" id="wbSort" title="排序方式">' +
+         '<option value="times"' + (sortNow === 'times' ? ' selected' : '') + '>错得最多优先</option>' +
+         '<option value="recent"' + (sortNow === 'recent' ? ' selected' : '') + '>最近错的优先</option>' +
+         '</select>';
     h += '<button class="wb-btn go" id="wbExport">导出练习卷（' + filtered().length + ' 题）</button>';
     h += '<button class="wb-btn" id="wbRedo">重做这 ' + filtered().length + ' 题</button>';
     h += '<button class="wb-btn" id="wbPrint">打印错题</button>';
@@ -269,18 +275,28 @@
     box.innerHTML = h;
     var sel = document.getElementById('wbChapter');
     sel.onchange = function () { state.chapter = this.value; render(); };
+    var selSort = document.getElementById('wbSort');
+    selSort.onchange = function () { state.sort = this.value; render(); };
     document.getElementById('wbExport').onclick = exportPaper;
     document.getElementById('wbRedo').onclick = redoFiltered;
     document.getElementById('wbPrint').onclick = function () { window.print(); };
   }
 
-  /** 当前筛选后的题 */
+  /** 当前筛选后的题（默认按错误次数从多到少，其次按最近错误时间） */
   function filtered() {
-    return state.items.filter(function (it) {
+    var list = state.items.filter(function (it) {
       if (state.filter !== 'all' && it.subj !== state.filter) return false;
       if (state.chapter && (it.q.chapter || '未分类') !== state.chapter) return false;
       return true;
     });
+    var sort = state.sort || 'times';
+    list.sort(function (a, b) {
+      if (sort === 'recent') {
+        return (b.rec.t || 0) - (a.rec.t || 0) || (b.times || 0) - (a.times || 0);
+      }
+      return (b.times || 0) - (a.times || 0) || (b.rec.t || 0) - (a.rec.t || 0);
+    });
+    return list;
   }
 
   /** 导出练习卷：把当前筛选的错题生成一个可打印/可分享的 JSON + 打印视图 */
