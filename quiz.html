@@ -191,6 +191,14 @@
                         (CH ? '&ch=' + encodeURIComponent(CH) : '') + '&i=' + idx +
                         (cq ? '&focus=' + encodeURIComponent(cq.id) : '') });
     }
+    // 刷新后要回到同一题：把当前下标与题号写回地址栏（replaceState，不新增历史记录）
+    try {
+      const cq2 = curQ();
+      const u = new URL(location.href);
+      u.searchParams.set('i', String(idx));
+      if (cq2) u.searchParams.set('focus', cq2.id); else u.searchParams.delete('focus');
+      history.replaceState(null, '', u.href);
+    } catch (e) {}
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -214,24 +222,19 @@
     if (tip) { tip.hidden = false; tip.textContent = '正在加载下一批题目…'; }
     try {
       await LOADER.loadMore();
-      // 把新题目并进 Quiz（quiz.all 变了要重新 apply 才会进 list）
-      const known = {};
-      quiz.all.forEach(function (q) { known[q.id] = 1; });
-      let added = 0;
-      LOADER.questions.forEach(function (q) { if (!known[q.id]) { quiz.all.push(q); added++; } });
-      if (added) {
-        const curId = curQ() ? curQ().id : '';
-        quiz.apply();
-        // 乱序模式重新 apply 会重排整个列表：要回到当前这道题，而不是停在原下标
-        if (curId) {
-          const ni = quiz.list.findIndex(function (q) { return q.id === curId; });
-          if (ni >= 0) idx = ni;
-        }
-        quiz.page = idx;
-        quiz.render();
-        head();
-        sheet();
+      // 注意：loadFirst() 返回的就是 LOADER.questions 那个数组，quiz.all 与它是同一个数组。
+      // 新分片会直接进 quiz.all，所以原来按 id 判重算出来的 added 恒为 0，列表永远停在第一片。
+      // 这里改为：拉完一片就重新 apply（同一数组下新题已经在 all 里），再按题号找回当前题。
+      const curId = curQ() ? curQ().id : '';
+      quiz.apply();
+      if (curId) {
+        const ni = quiz.list.findIndex(function (q) { return q.id === curId; });
+        if (ni >= 0) idx = ni;
       }
+      quiz.page = idx;
+      quiz.render();
+      head();
+      sheet();
       if (tip) {
         if (LOADER.hasMore()) tip.textContent = '已加载到第 ' + quiz.list.length + ' 题，继续点下一题可再加载';
         else { tip.textContent = '本科目题目已全部加载'; setTimeout(function () { tip.hidden = true; }, 2500); }
@@ -673,6 +676,16 @@
         if (quiz.list.length) {
           $('whereS').textContent = '原章节已不存在，已显示全部章节';
         }
+      }
+      // 刷新/恢复到上次位置时把后面还没加载的分片全部补进来：顺序（同一随机种子）与题号才对得上
+      if ((FOCUS || START > 0) && LOADER && LOADER.hasMore()) {
+        try {
+          await LOADER.loadAll();
+          const known = {};
+          quiz.all.forEach(function (q) { known[q.id] = 1; });
+          LOADER.questions.forEach(function (q) { if (!known[q.id]) quiz.all.push(q); });
+          quiz.apply();
+        } catch (e) {}
       }
       SL.bindZoom();
 
