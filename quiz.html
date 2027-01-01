@@ -124,8 +124,7 @@
     const bits = [];
     if (CH) bits.push(CH);
     if (SRC) bits.push('仅看指定来源');
-    if (STATE === 'all') bits.push('全部');
-    else bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[STATE || 'todo'] || '');
+    if (STATE) bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[STATE] || '');
     $('whereS').textContent = bits.filter(Boolean).join(' · ') || '全部章节';
     $('idxNow').textContent = idx + 1;
     $('idxAll').textContent = quiz.list.length;
@@ -178,10 +177,7 @@
 
   function draw() {
     if (!quiz.list.length) {
-      const doneMsg = (!STATE && !IDS && !WRONG_IDS)
-        ? '这个范围的题都做过了（已做过的题已隐藏），去错题本复习，或到科目页选「全部」再看'
-        : '返回科目页换个筛选条件';
-      $('q').innerHTML = SL.empty('没有符合条件的题目', doneMsg, '∅');
+      $('q').innerHTML = SL.empty('没有符合条件的题目', '返回科目页换个筛选条件', '∅');
       return;
     }
     quiz.page = idx;
@@ -668,9 +664,7 @@
         if (!quiz.qs) quiz.qs = quiz.all;
       } catch (e) { /* ignore */ }
       quiz.filter.chapter = CH;
-      // 默认视图（没带 state）只看没做过的题：刷新后做过的题不会再出现在队列里；
-      // 显式 state=all（科目页「全部」）才看全部，其它状态筛选照旧。
-      quiz.filter.state = STATE || ((!IDS && !WRONG_IDS && !IS_EXAM) ? 'todo' : '');
+      quiz.filter.state = STATE;
       quiz.filter.kw = KW;
       quiz.filter.src = SRC;
       // 题干残缺的题默认不出现；?broken=1 时才看
@@ -680,8 +674,7 @@
       if (IDS) quiz.filter.ids = IDS.split(',').filter(Boolean);
       quiz.apply();
       // 兼容旧链接：章节名不属于当前题库时（如历史上识图页写的 chapter），忽略该筛选
-      const chKnown = !CH || (META.chapters || []).some(function (c) { return c.name === CH; });
-      if (CH && !chKnown) {
+      if (CH && !quiz.list.length) {
         quiz.filter.chapter = '';
         quiz.apply();
         if (quiz.list.length) {
@@ -689,7 +682,7 @@
         }
       }
       // 刷新/恢复到上次位置时把后面还没加载的分片全部补进来：顺序（同一随机种子）与题号才对得上
-      if ((FOCUS || START > 0) && LOADER && LOADER.hasMore()) {
+      if ((FOCUS || START > 0) && !CH && LOADER && LOADER.hasMore()) {
         try {
           await LOADER.loadAll();
           const known = {};
@@ -738,6 +731,24 @@
       if (FOCUS) {
         const fi = quiz.list.findIndex(function (q) { return q.id === FOCUS; });
         if (fi >= 0) idx = fi;
+      }
+      // 默认练习（无状态筛选 / 非指定题单）：从「最后一道做过的题」的下一题开始；
+      // 做过的题仍然留在列表里（都在前面），点「上一题」或答题卡可以回去看。
+      // 例外：错题本/复习页「去做这题」这类定点链接（只有 focus 没有 i）和随机一题（只有 i 没有 focus）照常。
+      {
+        const qsI = SL.qs('i', '');
+        const hasI = qsI !== '';
+        const explicitFocus = !!FOCUS && !hasI;
+        const pickIdx = hasI && !FOCUS;
+        if (!STATE && !IDS && !WRONG_IDS && !IS_EXAM && !explicitFocus && !pickIdx) {
+          const amap = SL.store.ansOf(BANK);
+          let lastDone = -1;
+          quiz.list.forEach(function (q, i) {
+            const a = amap[q.id];
+            if (a && a.picked && a.picked.length) lastDone = i;
+          });
+          if (lastDone >= 0) idx = Math.min(lastDone + 1, quiz.list.length - 1);
+        }
       }
 
       // 事件
