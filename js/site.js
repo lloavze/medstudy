@@ -2628,6 +2628,18 @@
       (SL.isChoiceQuestion(q) ? choiceList : restList).push(q);
     });
     if (choiceList.length && restList.length) this.list = choiceList.concat(restList);
+    // 排列口径：做过的题统一排在前面，没做过的排在后面（两组内部保留上面的顺序）。
+    // 这样刷新 / 重新进入时，做过的题都在当前题前面，不会在「后面」再撞到；
+    // 题一道都不隐藏，点「上一题」或答题卡仍然能回看。
+    if (!(f.ids && f.ids.length) && ord !== 'ordered') {
+      const ansNow = SL.store.ansOf(this.bank);
+      const doneL = [], todoL = [];
+      this.list.forEach(function (q) {
+        const a = ansNow[q.id];
+        (a && Array.isArray(a.picked) && a.picked.length ? doneL : todoL).push(q);
+      });
+      if (doneL.length) this.list = doneL.concat(todoL);
+    }
     return this.list;
   };
 
