@@ -193,7 +193,7 @@
                         (CH ? '&ch=' + encodeURIComponent(CH) : '') + '&i=' + idx +
                         (cq ? '&focus=' + encodeURIComponent(cq.id) : '') });
     }
-    // 刷新后要回到同一题：把当前下标与题号写回地址栏（replaceState，不新增历史记录）
+    // 把当前下标与题号写回地址栏（replaceState，不新增历史记录）
     try {
       const cq2 = curQ();
       const u = new URL(location.href);
@@ -227,11 +227,18 @@
       // 注意：loadFirst() 返回的就是 LOADER.questions 那个数组，quiz.all 与它是同一个数组。
       // 新分片会直接进 quiz.all，所以原来按 id 判重算出来的 added 恒为 0，列表永远停在第一片。
       // 这里改为：拉完一片就重新 apply（同一数组下新题已经在 all 里），再按题号找回当前题。
+      // 合并新分片：整科模式 quiz.all 与 LOADER.questions 是同一个数组（下面合并自然不会重复）；
+      // 章节模式两者不是同一个数组（loadChapters 返回的是新数组），必须把新题并进 quiz.all。
+      const known = {};
+      quiz.all.forEach(function (q) { known[q.id] = 1; });
+      LOADER.questions.forEach(function (q) {
+        if (!known[q.id]) { known[q.id] = 1; quiz.all.push(q); }
+      });
       const curId = curQ() ? curQ().id : '';
       quiz.apply();
       if (curId) {
         const ni = quiz.list.findIndex(function (q) { return q.id === curId; });
-        idx = ni >= 0 ? ni : 0;   // 当前题已做过被隐藏 → 从新队列第一题接着做
+        idx = ni >= 0 ? ni : 0;   // 找不到当前题（被筛选掉）→ 从新队列第一题接着做
       } else {
         idx = 0;
       }
@@ -620,7 +627,7 @@
         LOADER = await SL.lazySubject(realSlug);
         if (CH) {
           const hit = chapters.filter(function (c) { return c.name === CH; });
-          if (hit.length) questions = await SL.loadChapters(realSlug, [hit[0].key]);
+          if (hit.length) { questions = await SL.loadChapters(realSlug, [hit[0].key]); LOADER.loaded[hit[0].key] = true; }
           else questions = await LOADER.loadFirst();
         } else if (NEED_ALL) {
           // 有筛选条件：必须加载全部分片才能筛出结果
