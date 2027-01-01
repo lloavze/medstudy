@@ -5292,14 +5292,12 @@
 
 
 /* ===== js/ai-window.js ===== */
-/* 医学学习站 · AI 小窗
+/* 医学学习站 · AI 小窗 v2
  * 检索模式（默认，零依赖）：搜 31 本教材全文 + 当前题库，走 kbsearch.js 的倒排索引
  * 问答模式（可选）：使用者自己填一个 OpenAI 兼容的 API Key，浏览器直连，见 cloud-ai.js
  *
- * 小窗可拖动 / 调整大小 / 最小化 / 最大化，位置大小记在 localStorage
- *
- * 历史上的三个后端都试过并放弃了（详见 cloud-ai.js 顶部注释）：
- *   WorkBuddy 云桥接 502 / Cloudflare Worker 无部署权限且无 CORS / 本机 Ollama 被混合内容拦截
+ * v2：悬浮球可拖动并记住位置；最小化/最大化状态机修好（永远不会把按钮弄丢）；
+ *     窗口支持鼠标与触屏拖动；最大化后拖动标题栏会还原并跟着走；标题栏双击最大化/还原。
  */
 (function () {
   'use strict';
@@ -5311,6 +5309,7 @@
   };
 
   const POS_KEY = 'sl:aiwin:geom';
+  const FAB_KEY = 'sl:aiwin:fab';
   const MODE_KEY = 'sl:aiwin:mode';
   const MODEL_KEY = 'sl:aiwin:model';
 
@@ -5325,6 +5324,18 @@
   };
 
   let el = {};
+  let fabJustDragged = false;
+
+  const ICON = {
+    chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    max: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>',
+    restore: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h9a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-6a2 2 0 0 1-2-2z"/><path d="M5 15V7a2 2 0 0 1 2-2h6"/></svg>',
+    min: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    expand: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>',
+    close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+  };
+
+  function clamp(v, lo, hi) { return Math.max(lo, Math.min(v, hi)); }
 
   /* ---------- 样式 ---------- */
   function injectCSS() {
@@ -5332,78 +5343,111 @@
     const s = document.createElement('style');
     s.id = 'aiwin-css';
     s.textContent = `
-.aw-fab{position:fixed;right:22px;bottom:22px;z-index:80;width:54px;height:54px;border-radius:50%;
-  background:var(--brand,#0d5a68);color:#fff;border:0;box-shadow:0 6px 22px rgba(23,62,130,.32);
-  display:grid;place-items:center;cursor:pointer;transition:transform .14s,box-shadow .14s}
-.aw-fab:hover{transform:translateY(-2px);box-shadow:0 10px 28px rgba(23,62,130,.4)}
-.aw-fab svg{width:24px;height:24px}
-.aw-fab .dot{position:absolute;right:4px;top:4px;width:11px;height:11px;border-radius:50%;
-  background:#c9d2e0;border:2px solid #fff}
-.aw-fab .dot.ai{background:#3fae7e}
-.aw-fab .dot.search{background:#e0a94a}
+html body .aw-fab{position:fixed;right:22px;bottom:22px;z-index:80;width:52px;height:52px;border-radius:50%;
+  background:linear-gradient(145deg,#127185,#0d5a68 60%,#0b4c59);color:#fff;border:0;
+  box-shadow:0 6px 18px rgba(13,90,104,.32),inset 0 1px 0 rgba(255,255,255,.22);
+  display:grid;place-items:center;cursor:grab;touch-action:none;padding:0;
+  user-select:none;-webkit-user-select:none;transition:transform .16s,box-shadow .16s,opacity .16s}
+html body .aw-fab:hover{transform:translateY(-2px);box-shadow:0 10px 26px rgba(13,90,104,.4),inset 0 1px 0 rgba(255,255,255,.22)}
+html body .aw-fab:active{cursor:grabbing}
+html body .aw-fab.aw-dragging{transition:none;transform:none;cursor:grabbing;box-shadow:0 14px 30px rgba(13,90,104,.45)}
+html body .aw-fab svg{width:22px;height:22px;pointer-events:none}
+html body .aw-fab .dot{position:absolute;right:3px;top:3px;width:11px;height:11px;border-radius:50%;
+  background:#c9d2e0;border:2px solid #fff;box-sizing:border-box}
+html body .aw-fab .dot.ai{background:#3fae7e}
+html body .aw-fab .dot.search{background:#e0a94a}
 
-.aw{position:fixed;z-index:81;right:22px;bottom:22px;width:390px;height:540px;max-width:calc(100vw - 24px);
-  max-height:calc(100vh - 24px);background:#fff;border:1px solid var(--border,#dbe5f3);border-radius:14px;
-  box-shadow:0 14px 44px rgba(16,32,64,.24);display:none;flex-direction:column;overflow:hidden}
-.aw.on{display:flex}
-.aw.max{border-radius:0;border:0;left:0!important;top:0!important;width:100vw!important;height:100vh!important;max-width:none;max-height:none}
-.aw.min{height:44px!important;overflow:hidden}
-.aw-h{flex:none;display:flex;align-items:center;gap:8px;padding:9px 12px;background:#f5f8fd;
-  border-bottom:1px solid var(--border,#dbe5f3);cursor:move;user-select:none}
-.aw-h .t{font-weight:600;font-size:13.5px}
-.aw-h .st{font-size:11.5px;color:var(--sub,#5d718c);display:flex;align-items:center;gap:5px}
-.aw-h .st i{width:7px;height:7px;border-radius:50%;background:#c9d2e0;flex:none}
-.aw-h .st i.ai{background:#3fae7e}
-.aw-h .st i.search{background:#e0a94a}
-.aw-h .sp{flex:1}
-.aw-h button{border:0;background:transparent;padding:4px 7px;border-radius:6px;color:var(--sub,#5d718c);font-size:15px;line-height:1}
-.aw-h button:hover{background:#e7eefa;color:var(--brand,#0d5a68)}
+html body .aw{position:fixed;z-index:81;right:22px;bottom:22px;width:392px;height:540px;
+  max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);box-sizing:border-box;
+  background:#fff;border:1px solid var(--border,#dbe5f3);border-radius:16px;
+  box-shadow:0 18px 48px rgba(12,30,56,.26),0 2px 8px rgba(12,30,56,.08);
+  display:none;flex-direction:column;overflow:hidden;color:#1c2b36}
+html body .aw *{box-sizing:border-box}
+html body .aw.on{display:flex}
+html body .aw.max{border-radius:0!important;border:0!important;left:0!important;top:0!important;
+  right:auto!important;bottom:auto!important;width:100vw!important;height:100vh!important;
+  max-width:none!important;max-height:none!important;box-shadow:none!important}
+html body .aw.min{height:46px!important;min-height:46px!important;overflow:hidden!important}
+html body .aw-h{flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;min-height:46px;
+  background:linear-gradient(180deg,#f9fcfe,#f1f7fb);border-bottom:1px solid #e4edf5;
+  cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+html body .aw.max .aw-h{cursor:grab}
+html body .aw-h .ico{flex:none;width:26px;height:26px;border-radius:8px;background:var(--brand,#0d5a68);
+  color:#fff;display:grid;place-items:center;box-shadow:0 2px 6px rgba(13,90,104,.28)}
+html body .aw-h .ico svg{width:15px;height:15px}
+html body .aw-h .t{font-weight:650;font-size:13.5px;letter-spacing:.01em;color:#12303c;white-space:nowrap}
+html body .aw-h .st{font-size:11px;color:var(--sub,#5d718c);display:flex;align-items:center;gap:5px;
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+html body .aw-h .st i{width:7px;height:7px;border-radius:50%;background:#c9d2e0;flex:none}
+html body .aw-h .st i.ai{background:#3fae7e}
+html body .aw-h .st i.search{background:#e0a94a}
+html body .aw-h .sp{flex:1}
+html body .aw-h button{flex:none;width:28px;height:28px;display:grid;place-items:center;border:0;
+  border-radius:8px;background:transparent;color:#5d718c;cursor:pointer;padding:0;line-height:0;
+  transition:background .14s,color .14s}
+html body .aw-h button:hover{background:#e4eef6;color:#0d5a68}
+html body .aw-h button:focus-visible{outline:2px solid #9cc4d4;outline-offset:1px}
+html body .aw-h button[data-aw="close"]:hover{background:#fdeceb;color:#c0392b}
+html body .aw-h button svg{width:15px;height:15px;display:block;pointer-events:none}
 
-.aw-mode{flex:none;display:flex;gap:6px;padding:7px 10px;border-bottom:1px solid #eef2f8;align-items:center;flex-wrap:wrap}
-.aw-mode .seg{display:inline-flex;border:1px solid var(--border,#dbe5f3);border-radius:7px;overflow:hidden}
-.aw-mode .seg button{border:0;border-radius:0;padding:4px 10px;font-size:12px;background:#fff;color:var(--sub,#5d718c)}
-.aw-mode .seg button.on{background:var(--brand,#0d5a68);color:#fff}
-.aw-mode select{font-size:12px;padding:3px 7px;border-radius:6px;border:1px solid var(--border,#dbe5f3);max-width:130px}
-.aw-mode .sp{flex:1}
-.aw-mode .ctx{font-size:11.5px;color:var(--brand,#0d5a68);background:#f0f6ff;border:1px solid #cfe0f7;
+html body .aw-mode{flex:none;display:flex;gap:6px;padding:7px 10px;border-bottom:1px solid #eef2f8;align-items:center;flex-wrap:wrap;background:#fff}
+html body .aw-mode .seg{display:inline-flex;border:1px solid #d7e3ef;border-radius:9px;overflow:hidden;background:#f5f9fc}
+html body .aw-mode .seg button{border:0;border-radius:0;padding:5px 12px;font-size:12px;background:transparent;color:#5d718c;cursor:pointer}
+html body .aw-mode .seg button.on{background:var(--brand,#0d5a68);color:#fff}
+html body .aw-mode .seg button:disabled{opacity:.5;cursor:default}
+html body .aw-mode select{font-size:12px;padding:4px 8px;border-radius:8px;border:1px solid #d7e3ef;max-width:150px;background:#fff;color:#33506a}
+html body .aw-mode .sp{flex:1}
+html body .aw-mode .ctx{font-size:11.5px;color:var(--brand,#0d5a68);background:#f0f6ff;border:1px solid #cfe0f7;
   border-radius:20px;padding:2px 9px;display:none;max-width:180px;align-items:center;gap:3px;cursor:pointer}
-.aw-mode .ctx.on{display:inline-flex}
+html body .aw-mode .ctx.on{display:inline-flex}
 
-.aw-b{flex:1;overflow-y:auto;padding:12px 13px;display:flex;flex-direction:column;gap:10px;background:#fbfcfe}
-.aw-msg{max-width:92%;padding:8px 11px;border-radius:10px;font-size:13.5px;line-height:1.68;white-space:pre-wrap;word-break:break-word}
-.aw-msg.u{align-self:flex-end;background:var(--brand,#0d5a68);color:#fff;border-bottom-right-radius:3px}
-.aw-msg.a{align-self:flex-start;background:#fff;border:1px solid var(--border,#dbe5f3);border-bottom-left-radius:3px}
-.aw-msg.sys{align-self:center;background:transparent;color:var(--sub,#5d718c);font-size:12px;padding:2px 6px;max-width:100%;text-align:center}
-.aw-msg.err{align-self:flex-start;background:#fdf6f2;border:1px solid #e6c4b4;color:#a3401d;font-size:12.5px}
-.aw-msg b{font-weight:600}
-.aw-msg code{background:#eef2f9;padding:1px 4px;border-radius:4px;font-size:12.5px}
-.aw-msg .cur{display:inline-block;width:7px;height:14px;background:var(--brand,#0d5a68);vertical-align:-2px;
+html body .aw-b{flex:1;overflow-y:auto;padding:14px 13px;display:flex;flex-direction:column;gap:10px;background:#f8fafc;scrollbar-width:thin}
+html body .aw-b::-webkit-scrollbar{width:8px}
+html body .aw-b::-webkit-scrollbar-thumb{background:#d5e0ea;border-radius:8px;border:2px solid #f8fafc}
+html body .aw-msg{max-width:92%;padding:9px 12px;border-radius:12px;font-size:13.5px;line-height:1.68;
+  white-space:pre-wrap;word-break:break-word;box-shadow:0 1px 2px rgba(12,30,56,.05)}
+html body .aw-msg.u{align-self:flex-end;background:linear-gradient(135deg,#0f6a7b,#0d5a68);color:#fff;border-bottom-right-radius:4px}
+html body .aw-msg.a{align-self:flex-start;background:#fff;border:1px solid #e1eaf3;border-bottom-left-radius:4px}
+html body .aw-msg.sys{align-self:center;background:#edf3f8;color:#5d718c;font-size:11.5px;padding:3px 10px;
+  border-radius:999px;max-width:100%;text-align:center;box-shadow:none}
+html body .aw-msg.err{align-self:flex-start;background:#fdf3f1;border:1px solid #f0c8c0;color:#a3401d;font-size:12.5px}
+html body .aw-msg b{font-weight:600}
+html body .aw-msg code{background:#eef2f9;padding:1px 4px;border-radius:4px;font-size:12.5px}
+html body .aw-msg .cur{display:inline-block;width:7px;height:14px;background:var(--brand,#0d5a68);vertical-align:-2px;
   animation:awb 1s steps(2) infinite;margin-left:2px}
 @keyframes awb{0%{opacity:1}100%{opacity:0}}
 
-.aw-hit{border:1px solid var(--border,#dbe5f3);border-radius:9px;padding:8px 10px;background:#fff;font-size:12.5px}
-.aw-hit .src{font-size:11px;color:var(--brand,#0d5a68);margin-bottom:3px;font-weight:600}
-.aw-hit .tx{color:#33415c;line-height:1.62}
-.aw-hit .tx mark{background:#fff3c4;padding:0 2px;border-radius:2px}
-.aw-hit .aw-go{display:inline-block;margin-top:5px;font-size:11.5px;color:var(--brand,#0d5a68);
+html body .aw-hit{border:1px solid var(--border,#dbe5f3);border-radius:10px;padding:9px 11px;background:#fff;font-size:12.5px}
+html body .aw-hit .src{font-size:11px;color:var(--brand,#0d5a68);margin-bottom:3px;font-weight:600}
+html body .aw-hit .tx{color:#33415c;line-height:1.62}
+html body .aw-hit .tx mark{background:#fff3c4;padding:0 2px;border-radius:2px}
+html body .aw-hit .aw-go{display:inline-block;margin-top:5px;font-size:11.5px;color:var(--brand,#0d5a68);
   text-decoration:none;font-weight:600}
-.aw-hit .aw-go:hover{text-decoration:underline}
-.aw-msg .aw-cite{margin-top:7px;padding-top:6px;border-top:1px dashed #dbe5f3;
+html body .aw-hit .aw-go:hover{text-decoration:underline}
+html body .aw-msg .aw-cite{margin-top:7px;padding-top:6px;border-top:1px dashed #dbe5f3;
   font-size:11px;color:#5d718c;line-height:1.6}
 
-.aw-q{flex:none;display:flex;gap:6px;padding:8px 10px;border-top:1px solid #eef2f8;background:#fff}
-.aw-q input{flex:1;min-width:0;font-size:13.5px}
-.aw-q button{flex:none}
-.aw-quick{flex:none;display:flex;gap:5px;padding:0 10px 8px;flex-wrap:wrap;background:#fff}
-.aw-quick button{font-size:11.5px;padding:3px 9px;border-radius:20px}
-.aw-tip{flex:none;font-size:11px;color:var(--sub,#5d718c);padding:0 10px 8px;background:#fff;display:none}
-.aw-tip.on{display:block}
-.aw-rs{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;
-  background:linear-gradient(135deg,transparent 50%,#c4d2e6 50%)}
-@media (max-width:720px){
-  .aw{right:8px!important;bottom:8px!important;width:calc(100vw - 16px);height:72vh}
-  .aw-fab{right:14px;bottom:14px}
-}`;
+html body .aw-quick{flex:none;display:flex;gap:6px;padding:2px 10px 9px;flex-wrap:wrap;background:#fff}
+html body .aw-quick button{font-size:11.5px;padding:4px 10px;border-radius:999px;border:1px solid #d7e3ef;
+  background:#f6f9fc;color:#33506a;cursor:pointer;transition:background .14s,border-color .14s,color .14s}
+html body .aw-quick button:hover{background:#e9f3f9;border-color:#b9d2e2;color:#0d5a68}
+html body .aw-tip{flex:none;font-size:11px;color:var(--sub,#5d718c);padding:0 12px 8px;background:#fff;display:none}
+html body .aw-tip.on{display:block}
+html body .aw-q{flex:none;display:flex;gap:8px;padding:10px;border-top:1px solid #eef2f8;background:#fff}
+html body .aw-q input{flex:1;min-width:0;height:36px;padding:0 12px;font-size:13.5px;border:1px solid #d7e3ef;
+  border-radius:10px;outline:none;background:#fbfdff;color:#1c2b36;transition:border-color .14s,box-shadow .14s}
+html body .aw-q input:focus{border-color:#9cc4d4;box-shadow:0 0 0 3px rgba(13,90,104,.12);background:#fff}
+html body .aw-q button{flex:none;height:36px;padding:0 14px;border-radius:10px;border:0;
+  background:var(--brand,#0d5a68);color:#fff;font-size:13px;cursor:pointer;transition:background .14s}
+html body .aw-q button:hover{background:#0f6474}
+html body .aw-q button:disabled{opacity:.55;cursor:default}
+html body .aw-rs{position:absolute;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;touch-action:none}
+html body .aw-rs::after{content:"";position:absolute;right:5px;bottom:5px;width:9px;height:9px;
+  border-right:2px solid #b9cadd;border-bottom:2px solid #b9cadd;border-radius:0 0 3px 0}
+html body .aw.min .aw-rs,html body .aw.max .aw-rs{display:none}
+@keyframes awIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+html body .aw.on{animation:awIn .16s ease-out}
+`;
     document.head.appendChild(s);
   }
 
@@ -5416,6 +5460,7 @@
       el = {
         fab: document.getElementById('aw-fab'),
         w: existed,
+        h: existed.querySelector('.aw-h'),
         st: existed.querySelector('#aw-st'),
         body: existed.querySelector('#aw-body'),
         inp: existed.querySelector('#aw-in'),
@@ -5424,7 +5469,10 @@
         model: existed.querySelector('#aw-model'),
         ctx: existed.querySelector('#aw-ctx'),
         tip: existed.querySelector('#aw-tip'),
-        quick: existed.querySelector('#aw-quick')
+        quick: existed.querySelector('#aw-quick'),
+        btnMax: existed.querySelector('[data-aw="max"]'),
+        btnMin: existed.querySelector('[data-aw="min"]'),
+        rs: existed.querySelector('#aw-rs')
       };
       if (!el.fab) return false;
       return true;
@@ -5432,26 +5480,31 @@
     const fab = document.createElement('button');
     fab.className = 'aw-fab';
     fab.id = 'aw-fab';
-    fab.title = '打开学习助手';
-    fab.innerHTML = '<span class="dot"></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
+    fab.type = 'button';
+    fab.title = '打开学习助手（可拖动，双击复位）';
+    fab.setAttribute('aria-label', '打开学习助手');
+    fab.innerHTML = '<span class="dot"></span>' + ICON.chat;
     document.body.appendChild(fab);
 
     const w = document.createElement('div');
     w.className = 'aw';
     w.id = 'aiwin';
+    w.setAttribute('role', 'dialog');
+    w.setAttribute('aria-label', '学习助手');
     w.innerHTML = `
-<div class="aw-h">
+<div class="aw-h" id="aw-head">
+  <span class="ico" aria-hidden="true">${ICON.chat}</span>
   <span class="t">学习助手</span>
   <span class="st" id="aw-st"><i></i><span>检测中…</span></span>
   <span class="sp"></span>
-  <button data-aw="max" title="最大化">⤢</button>
-  <button data-aw="min" title="最小化">–</button>
-  <button data-aw="close" title="关闭">×</button>
+  <button type="button" data-aw="max" title="最大化" aria-label="最大化">${ICON.max}</button>
+  <button type="button" data-aw="min" title="最小化" aria-label="最小化">${ICON.min}</button>
+  <button type="button" data-aw="close" title="关闭" aria-label="关闭">${ICON.close}</button>
 </div>
 <div class="aw-mode">
   <span class="seg" id="aw-seg">
-    <button data-mode="ai">问答</button>
-    <button data-mode="search">检索</button>
+    <button type="button" data-mode="ai">问答</button>
+    <button type="button" data-mode="search">检索</button>
   </span>
   <select id="aw-model" title="模型"></select>
   <span class="sp"></span>
@@ -5460,21 +5513,22 @@
 <div class="aw-b" id="aw-body"></div>
 <div class="aw-tip" id="aw-tip"></div>
 <div class="aw-quick" id="aw-quick">
-  <button data-q="讲解这道题：为什么选这个答案，其他选项错在哪">讲解本题</button>
-  <button data-q="这个考点最容易记反的地方是什么？怎么记不会错？">易错在哪</button>
-  <button data-q="这道题涉及的结构怎么鉴别？列出关键鉴别点">鉴别要点</button>
-  <button data-aw="pick">引用题目</button>
-  <button data-aw="clearctx">清除引用</button>
+  <button type="button" data-q="讲解这道题：为什么选这个答案，其他选项错在哪">讲解本题</button>
+  <button type="button" data-q="这个考点最容易记反的地方是什么？怎么记不会错？">易错在哪</button>
+  <button type="button" data-q="这道题涉及的结构怎么鉴别？列出关键鉴别点">鉴别要点</button>
+  <button type="button" data-aw="pick">引用题目</button>
+  <button type="button" data-aw="clearctx">清除引用</button>
 </div>
 <div class="aw-q">
   <input id="aw-in" placeholder="问点什么…" autocomplete="off">
   <button class="primary" id="aw-send">发送</button>
 </div>
-<div class="aw-rs" id="aw-rs"></div>`;
+<div class="aw-rs" id="aw-rs" title="拖动调整大小"></div>`;
     document.body.appendChild(w);
 
     el = {
       fab, w,
+      h: w.querySelector('.aw-h'),
       st: w.querySelector('#aw-st'),
       body: w.querySelector('#aw-body'),
       inp: w.querySelector('#aw-in'),
@@ -5483,7 +5537,10 @@
       model: w.querySelector('#aw-model'),
       ctx: w.querySelector('#aw-ctx'),
       tip: w.querySelector('#aw-tip'),
-      quick: w.querySelector('#aw-quick')
+      quick: w.querySelector('#aw-quick'),
+      btnMax: w.querySelector('[data-aw="max"]'),
+      btnMin: w.querySelector('[data-aw="min"]'),
+      rs: w.querySelector('#aw-rs')
     };
   }
 
@@ -5496,8 +5553,9 @@
     return null;
   }
   function saveGeom() {
-    if (state.maximized) return;
+    if (state.maximized || state.minimized) return;
     const r = el.w.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     try {
       localStorage.setItem(POS_KEY, JSON.stringify({ x: r.left, y: r.top, w: r.width, h: r.height }));
     } catch (e) {}
@@ -5505,14 +5563,40 @@
   function applyGeom() {
     const g = loadGeom();
     if (!g) return;
-    const x = Math.max(8, Math.min(g.x, window.innerWidth - 60));
-    const y = Math.max(8, Math.min(g.y, window.innerHeight - 60));
+    const w = Math.min(Math.max(300, g.w), window.innerWidth - 16);
+    const h = Math.min(Math.max(320, g.h), window.innerHeight - 16);
+    const x = Math.max(8, Math.min(g.x, Math.max(8, window.innerWidth - w - 8)));
+    const y = Math.max(8, Math.min(g.y, Math.max(8, window.innerHeight - 46)));
     el.w.style.left = x + 'px';
     el.w.style.top = y + 'px';
     el.w.style.right = 'auto';
     el.w.style.bottom = 'auto';
-    el.w.style.width = Math.min(g.w, window.innerWidth - 16) + 'px';
-    el.w.style.height = Math.min(g.h, window.innerHeight - 16) + 'px';
+    el.w.style.width = w + 'px';
+    el.w.style.height = h + 'px';
+  }
+  function saveFabPos() {
+    const r = el.fab.getBoundingClientRect();
+    if (!r.width) return;
+    try { localStorage.setItem(FAB_KEY, JSON.stringify({ x: r.left, y: r.top })); } catch (e) {}
+  }
+  function applyFabPos() {
+    let p = null;
+    try { p = JSON.parse(localStorage.getItem(FAB_KEY) || 'null'); } catch (e) {}
+    if (!p) return;
+    const w = el.fab.offsetWidth || 52, h = el.fab.offsetHeight || 52;
+    const x = clamp(p.x, 4, Math.max(4, window.innerWidth - w - 4));
+    const y = clamp(p.y, 4, Math.max(4, window.innerHeight - h - 4));
+    el.fab.style.left = x + 'px';
+    el.fab.style.top = y + 'px';
+    el.fab.style.right = 'auto';
+    el.fab.style.bottom = 'auto';
+  }
+  function resetFabPos() {
+    try { localStorage.removeItem(FAB_KEY); } catch (e) {}
+    el.fab.style.left = '';
+    el.fab.style.top = '';
+    el.fab.style.right = '';
+    el.fab.style.bottom = '';
   }
 
   function cloudReady() {
@@ -5843,63 +5927,188 @@
     ask(v);
   }
 
-  /* ---------- 拖动 / 缩放 ---------- */
-  function drag(ev) {
-    if (state.maximized) return;
-    if (ev.target.closest('button')) return;
-    const r = el.w.getBoundingClientRect();
-    const ox = ev.clientX - r.left, oy = ev.clientY - r.top;
+  /* ---------- 状态同步 / 窗口控制 ---------- */
+  function syncButtons() {
+    if (!el.btnMax || !el.btnMin) return;
+    el.btnMax.innerHTML = state.maximized ? ICON.restore : ICON.max;
+    el.btnMax.title = state.maximized ? '还原窗口' : '最大化';
+    el.btnMax.setAttribute('aria-label', el.btnMax.title);
+    el.btnMin.innerHTML = state.minimized ? ICON.expand : ICON.min;
+    el.btnMin.title = state.minimized ? '展开窗口' : '最小化';
+    el.btnMin.setAttribute('aria-label', el.btnMin.title);
+  }
+
+  function syncClasses() {
+    el.w.classList.toggle('on', state.open);
+    el.w.classList.toggle('min', state.open && state.minimized);
+    el.w.classList.toggle('max', state.open && state.maximized);
+    el.fab.style.display = state.open ? 'none' : '';
+    syncButtons();
+  }
+
+  function setMinimized(v) {
+    state.minimized = !!v;
+    if (state.minimized) state.maximized = false;
+    if (!state.minimized) applyGeom();
+    syncClasses();
+  }
+
+  function setMaximized(v) {
+    state.maximized = !!v;
+    if (state.maximized) state.minimized = false;
+    if (!state.maximized) applyGeom();
+    syncClasses();
+  }
+
+  function toggle(open) {
+    const want = open == null ? !state.open : !!open;
+    state.open = want;
+    state.minimized = false;
+    state.maximized = false;
+    if (want) {
+      applyGeom();
+      checkHealth();
+      syncClasses();
+      setTimeout(function () { try { el.inp.focus({ preventScroll: true }); } catch (e) {} }, 60);
+    } else {
+      syncClasses();
+    }
+  }
+
+  /* ---------- 拖动 / 缩放（pointer events：鼠标 + 触屏都能用） ---------- */
+  function headerPointerDown(ev) {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (ev.target.closest('button, input, select, a, textarea')) return;
+    const header = ev.currentTarget;
+    const startX = ev.clientX, startY = ev.clientY;
+    const rect = el.w.getBoundingClientRect();
+    let offX = startX - rect.left, offY = startY - rect.top;
+    let moved = false;
+    const pid = ev.pointerId;
+    try { header.setPointerCapture(pid); } catch (e) {}
+
     function mv(e) {
-      const x = Math.max(0, Math.min(e.clientX - ox, window.innerWidth - 60));
-      const y = Math.max(0, Math.min(e.clientY - oy, window.innerHeight - 44));
+      if (e.pointerId !== pid) return;
+      if (!moved) {
+        if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) < 4) return;
+        moved = true;
+        if (state.maximized) {
+          // 最大化状态下拖动标题栏：先还原成普通窗口，再跟着鼠标走
+          state.maximized = false;
+          el.w.classList.remove('max');
+          applyGeom();
+          const nr = el.w.getBoundingClientRect();
+          offX = Math.min(Math.max(60, nr.width * 0.5), Math.max(60, nr.width - 40));
+          offY = 22;
+          const l = clamp(e.clientX - offX, 8, Math.max(8, window.innerWidth - nr.width - 8));
+          const t = clamp(e.clientY - offY, 8, Math.max(8, window.innerHeight - 46));
+          el.w.style.left = l + 'px';
+          el.w.style.top = t + 'px';
+          el.w.style.right = 'auto';
+          el.w.style.bottom = 'auto';
+          offX = e.clientX - l;
+          offY = e.clientY - t;
+          syncButtons();
+        }
+      }
+      const w = el.w.offsetWidth || rect.width;
+      const x = clamp(e.clientX - offX, 0, Math.max(0, window.innerWidth - w));
+      const y = clamp(e.clientY - offY, 0, Math.max(0, window.innerHeight - 46));
       el.w.style.left = x + 'px';
       el.w.style.top = y + 'px';
       el.w.style.right = 'auto';
       el.w.style.bottom = 'auto';
     }
-    function up() {
-      document.removeEventListener('mousemove', mv);
-      document.removeEventListener('mouseup', up);
-      saveGeom();
+    function up(e) {
+      if (e.pointerId !== pid) return;
+      header.removeEventListener('pointermove', mv);
+      header.removeEventListener('pointerup', up);
+      header.removeEventListener('pointercancel', up);
+      try { header.releasePointerCapture(pid); } catch (err) {}
+      if (moved) saveGeom();
     }
-    document.addEventListener('mousemove', mv);
-    document.addEventListener('mouseup', up);
+    header.addEventListener('pointermove', mv);
+    header.addEventListener('pointerup', up);
+    header.addEventListener('pointercancel', up);
   }
 
-  function resize(ev) {
-    if (state.maximized) return;
+  function resizePointerDown(ev) {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    if (state.maximized || state.minimized) return;
     ev.preventDefault();
+    const handle = ev.currentTarget;
     const r = el.w.getBoundingClientRect();
     const sx = ev.clientX, sy = ev.clientY;
+    const pid = ev.pointerId;
+    try { handle.setPointerCapture(pid); } catch (e) {}
     function mv(e) {
+      if (e.pointerId !== pid) return;
       const w = Math.max(300, Math.min(r.width + (e.clientX - sx), window.innerWidth - r.left - 8));
       const h = Math.max(320, Math.min(r.height + (e.clientY - sy), window.innerHeight - r.top - 8));
       el.w.style.width = w + 'px';
       el.w.style.height = h + 'px';
     }
-    function up() {
-      document.removeEventListener('mousemove', mv);
-      document.removeEventListener('mouseup', up);
+    function up(e) {
+      if (e.pointerId !== pid) return;
+      handle.removeEventListener('pointermove', mv);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      try { handle.releasePointerCapture(pid); } catch (err) {}
       saveGeom();
     }
-    document.addEventListener('mousemove', mv);
-    document.addEventListener('mouseup', up);
+    handle.addEventListener('pointermove', mv);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
   }
 
-  function toggle(open) {
-    state.open = open == null ? !state.open : open;
-    el.w.classList.toggle('on', state.open);
-    el.fab.style.display = state.open ? 'none' : '';
-    if (state.open) {
-      applyGeom();
-      checkHealth();
-      setTimeout(function () { el.inp.focus(); }, 60);
+  function fabPointerDown(ev) {
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    const fab = ev.currentTarget;
+    const sx = ev.clientX, sy = ev.clientY;
+    const r = fab.getBoundingClientRect();
+    const baseL = r.left, baseT = r.top;
+    let dragged = false;
+    const pid = ev.pointerId;
+    try { fab.setPointerCapture(pid); } catch (e) {}
+    function mv(e) {
+      if (e.pointerId !== pid) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (!dragged && Math.abs(dx) + Math.abs(dy) < 5) return;
+      dragged = true;
+      fab.classList.add('aw-dragging');
+      const w = fab.offsetWidth, h = fab.offsetHeight;
+      fab.style.left = clamp(baseL + dx, 4, Math.max(4, window.innerWidth - w - 4)) + 'px';
+      fab.style.top = clamp(baseT + dy, 4, Math.max(4, window.innerHeight - h - 4)) + 'px';
+      fab.style.right = 'auto';
+      fab.style.bottom = 'auto';
     }
+    function up(e) {
+      if (e.pointerId !== pid) return;
+      fab.removeEventListener('pointermove', mv);
+      fab.removeEventListener('pointerup', up);
+      fab.removeEventListener('pointercancel', up);
+      try { fab.releasePointerCapture(pid); } catch (err) {}
+      fab.classList.remove('aw-dragging');
+      if (dragged) {
+        fabJustDragged = true;
+        saveFabPos();
+        setTimeout(function () { fabJustDragged = false; }, 0);
+      }
+    }
+    fab.addEventListener('pointermove', mv);
+    fab.addEventListener('pointerup', up);
+    fab.addEventListener('pointercancel', up);
   }
 
   /* ---------- 事件 ---------- */
   function bind() {
-    el.fab.addEventListener('click', function () { toggle(true); });
+    el.fab.addEventListener('click', function (ev) {
+      if (fabJustDragged) { fabJustDragged = false; ev.preventDefault(); ev.stopPropagation(); return; }
+      welcome();
+      toggle(true);
+    });
+    el.fab.addEventListener('pointerdown', fabPointerDown);
+    el.fab.addEventListener('dblclick', function (ev) { ev.preventDefault(); resetFabPos(); });
     el.ctx.addEventListener('click', function () { clearCtx(); });
 
     el.w.addEventListener('click', function (e) {
@@ -5907,14 +6116,9 @@
       if (!b) return;
       const a = b.dataset.aw;
       if (a === 'close') { toggle(false); }
-      else if (a === 'min') {
-        state.minimized = !state.minimized;
-        el.w.classList.toggle('min', state.minimized);
-      } else if (a === 'max') {
-        state.maximized = !state.maximized;
-        el.w.classList.toggle('max', state.maximized);
-        if (!state.maximized) applyGeom();
-      } else if (a === 'pick') { pickQuestion(); }
+      else if (a === 'min') { setMinimized(!state.minimized); }
+      else if (a === 'max') { setMaximized(!state.maximized); }
+      else if (a === 'pick') { pickQuestion(); }
       else if (a === 'clearctx') { clearCtx(); }
     });
 
@@ -5945,11 +6149,27 @@
       if (e.key === 'Enter') { e.preventDefault(); submit(); }
     });
 
-    el.w.querySelector('.aw-h').addEventListener('mousedown', drag);
-    el.w.querySelector('#aw-rs').addEventListener('mousedown', resize);
+    el.h.addEventListener('pointerdown', headerPointerDown);
+    el.h.addEventListener('dblclick', function (e) {
+      if (e.target.closest('button')) return;
+      if (state.minimized) { setMinimized(false); return; }
+      setMaximized(!state.maximized);
+    });
+    el.h.addEventListener('click', function (e) {
+      if (e.target.closest('button')) return;
+      if (state.minimized) setMinimized(false);
+    });
+    el.rs.addEventListener('pointerdown', resizePointerDown);
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && state.open && el.w.contains(document.activeElement)) {
+        toggle(false);
+      }
+    });
 
     window.addEventListener('resize', function () {
-      if (state.open && !state.maximized) applyGeom();
+      if (state.open && !state.maximized && !state.minimized) applyGeom();
+      if (!state.open) applyFabPos();
     });
   }
 
@@ -5968,8 +6188,9 @@
     // 启动时只做同步的轻量判断，不再抢首屏去拉教材索引 meta.json
     state.health.cloud = cloudReady();
     state.health.kb = !!(window.SLKb && SLKb.ready && SLKb.ready());
+    syncClasses();
+    applyFabPos();
     refreshUI();
-    el.fab.addEventListener('click', welcome);
   }
 
   if (document.readyState === 'loading') {
