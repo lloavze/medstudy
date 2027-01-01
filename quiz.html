@@ -139,7 +139,9 @@
       const answered = !!quiz.rec(q).picked;
       $('nextLbl').textContent = answered ? '下一题' : '跳过';
       $('btnPrev').disabled = idx === 0;
-      $('btnNext').disabled = idx >= quiz.list.length - 1 && answered;
+      const moreLeft = !!(LOADER && LOADER.hasMore && LOADER.hasMore());
+      // 还有分片没加载时，即使这题答过也要让「下一题」可点：点它会触发加载下一批
+      $('btnNext').disabled = idx >= quiz.list.length - 1 && answered && !moreLeft;
     }
     document.title = (META.name + (CH ? ' · ' + CH : '')) + ' · 刷题';
   }
