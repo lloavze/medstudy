@@ -124,7 +124,8 @@
     const bits = [];
     if (CH) bits.push(CH);
     if (SRC) bits.push('仅看指定来源');
-    if (STATE) bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[STATE] || '');
+    if (STATE === 'all') bits.push('全部');
+    else bits.push({ todo: '未做', right: '做对', wrong: '错题', mark: '收藏', known: '已熟悉' }[STATE || 'todo'] || '');
     $('whereS').textContent = bits.filter(Boolean).join(' · ') || '全部章节';
     $('idxNow').textContent = idx + 1;
     $('idxAll').textContent = quiz.list.length;
@@ -175,7 +176,10 @@
 
   function draw() {
     if (!quiz.list.length) {
-      $('q').innerHTML = SL.empty('没有符合条件的题目', '返回科目页换个筛选条件', '∅');
+      const doneMsg = (!STATE && !IDS && !WRONG_IDS)
+        ? '这个范围的题都做过了（已做过的题已隐藏），去错题本复习，或到科目页选「全部」再看'
+        : '返回科目页换个筛选条件';
+      $('q').innerHTML = SL.empty('没有符合条件的题目', doneMsg, '∅');
       return;
     }
     quiz.page = idx;
@@ -229,7 +233,9 @@
       quiz.apply();
       if (curId) {
         const ni = quiz.list.findIndex(function (q) { return q.id === curId; });
-        if (ni >= 0) idx = ni;
+        idx = ni >= 0 ? ni : 0;   // 当前题已做过被隐藏 → 从新队列第一题接着做
+      } else {
+        idx = 0;
       }
       quiz.page = idx;
       quiz.render();
@@ -660,7 +666,9 @@
         if (!quiz.qs) quiz.qs = quiz.all;
       } catch (e) { /* ignore */ }
       quiz.filter.chapter = CH;
-      quiz.filter.state = STATE;
+      // 默认视图（没带 state）只看没做过的题：刷新后做过的题不会再出现在队列里；
+      // 显式 state=all（科目页「全部」）才看全部，其它状态筛选照旧。
+      quiz.filter.state = STATE || ((!IDS && !WRONG_IDS && !IS_EXAM) ? 'todo' : '');
       quiz.filter.kw = KW;
       quiz.filter.src = SRC;
       // 题干残缺的题默认不出现；?broken=1 时才看
@@ -670,7 +678,8 @@
       if (IDS) quiz.filter.ids = IDS.split(',').filter(Boolean);
       quiz.apply();
       // 兼容旧链接：章节名不属于当前题库时（如历史上识图页写的 chapter），忽略该筛选
-      if (CH && !quiz.list.length) {
+      const chKnown = !CH || (META.chapters || []).some(function (c) { return c.name === CH; });
+      if (CH && !chKnown) {
         quiz.filter.chapter = '';
         quiz.apply();
         if (quiz.list.length) {

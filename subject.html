@@ -30,7 +30,7 @@
   <div class="toolbar">
     <span class="tb-label">状态</span>
     <div class="seg" id="segState">
-      <button class="on" data-s="">全部</button>
+      <button class="on" data-s="all">全部</button>
       <button data-s="todo">未做</button>
       <button data-s="right">做对</button>
       <button data-s="wrong">错题</button>
@@ -255,7 +255,7 @@
 
       const seg = document.getElementById('segState');
       seg.querySelectorAll('button').forEach(function (b) {
-        b.classList.toggle('on', b.dataset.s === STATE);
+        b.classList.toggle('on', b.dataset.s === (STATE || 'todo'));
       });
       seg.addEventListener('click', function (e) {
         const b = e.target.closest('button');
